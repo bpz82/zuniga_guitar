@@ -63,7 +63,7 @@ Source: `docs/decisions-2026-10-30.md`. Where these conflict with the text above
 - **Done means, revised:** burying leaves the engine test list (deferred to Songs).
 - **FSRS (2026-10-30, second round):** FSRS-6, from a pinned vendored copy of ts-fsrs v5.4.2 with its license (`vendor/ts-fsrs/VENDORED.md`).
 - **Runtime:** Node 22.18 or newer. Node 20 is end-of-life and not supported.
-- **Architecture principles** (`docs/IMPORTANT_architecture-principles.md`) are mandatory alongside the design sheet.
+- **Architecture Principles** (`docs/ARCHITECTURE-PRINCIPLES.md`) are mandatory alongside Design Principles (`docs/DESIGN-PRINCIPLES.md`).
 - **Config in the log (2026-10-30, third round):** items, cards, goals and settings stay in the log as versioned events.
 - **Day boundary:** a practice day starts at 3:00am America/New_York (Blake wakes 3:30 to 4am, sleeps by midnight), stored as `settings.dayStart` in the log.
 - **ts-fsrs Date side effect:** left alone unless it causes a real problem.

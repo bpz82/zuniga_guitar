@@ -1,5 +1,5 @@
-# IMPORTANT: Zuniga Guitar Architecture Principles (Blake, Oct 30 2026)
-Source: Heather Adkins (Google), "Building Secure and Reliable Systems at Scale". MANDATORY alongside IMPORTANT_design-spec-sheet.txt, and checked in every design check before every build.
+# ARCHITECTURE PRINCIPLES (Blake, Oct 30 2026)
+Source: Heather Adkins (Google), "Building Secure and Reliable Systems at Scale". MANDATORY alongside Design Principles (/workspace/manager/principles/DESIGN-PRINCIPLES.md), and checked in every design check before every build.
 
 1. Failure isolation: modules are separate failure domains that reach the engine only through the module contract. One module crashing never breaks the engine or other modules.
 2. Validate consequential actions: the engine rejects malformed events and writes that are too broad. No update or delete paths on the log.

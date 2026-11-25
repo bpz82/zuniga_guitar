@@ -1,4 +1,4 @@
-# THE ONE-SHEET
+# DESIGN PRINCIPLES
 ### Two operating systems for building things that work
 
 ---

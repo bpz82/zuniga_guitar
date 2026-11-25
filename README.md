@@ -4,8 +4,8 @@ Practice engine for Blake's guitar app. Engine only: logic, data, scheduling, go
 
 - Spec, amendments and the "Knowingly NOT doing" list: [`docs/ENGINE_SPEC.md`](docs/ENGINE_SPEC.md)
 - Mandatory before every build step, checked in every design check:
-  - Design bylaws: [`docs/IMPORTANT_design-spec-sheet.txt`](docs/IMPORTANT_design-spec-sheet.txt)
-  - Architecture principles: [`docs/IMPORTANT_architecture-principles.md`](docs/IMPORTANT_architecture-principles.md)
+  - Design Principles: [`docs/DESIGN-PRINCIPLES.md`](docs/DESIGN-PRINCIPLES.md)
+  - Architecture Principles: [`docs/ARCHITECTURE-PRINCIPLES.md`](docs/ARCHITECTURE-PRINCIPLES.md)
 
 ## Run the tests
 
