@@ -608,7 +608,26 @@ export function setupPractice(deps: PracticeDeps) {
   // ------------------------------------------------------------- wiring --
 
   return {
-    /** The app opened on Home: the goal popup first, unless a run is in progress (then straight to "Back to practice"). */
+    /** The app opened on Home (Blake, 2026-11-27): straight into today's flashcards, unless a run is in progress (then "Back to practice"). */
+    openFlashcards() {
+      if (inProgress()) {
+        renderResume();
+        $('practice-resume').focus();
+        return;
+      }
+      mode = 'due';
+      shown.clear();
+      revealed = false;
+      sheets.open('review');
+      renderReview();
+    },
+    /** The goal popup on Goals (2026-11-27): the goal, its edit and its check-in, whether or not a run is in progress. */
+    showGoal() {
+      renderGoalOpen();
+      showEditForm(false);
+      sheets.open('goal-open');
+    },
+    /** The goal popup (no longer opened at launch; kept for the goal path and tests). */
     openGoal() {
       if (inProgress()) {
         renderResume();

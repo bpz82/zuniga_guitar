@@ -80,7 +80,7 @@ import { focusGoal, goalWhen, homeObjectives } from './home/today.ts';
 import type { Objective } from './home/today.ts';
 import { chapterLine, teachDeck, teachObjectives } from './home/teach.ts';
 import { setupSwipe } from './shared/swipe.ts';
-import { hashOf, isPage, PAGES, pageAfter, startScreen } from './shared/routes.ts';
+import { isPage, PAGES, pageAfter, startScreen } from './shared/routes.ts';
 import type { Page, Screen } from './shared/routes.ts';
 
 interface Config {
@@ -155,9 +155,6 @@ let signedOut = false;
 let signInPending = false;
 /** Pages whose objectives popup has shown since the app opened (each opens with it once). */
 const introduced = new Set<Page>();
-/** No goal at launch: the new-goal sheet opens on Goals; once saved, Home opens with its popup. */
-let goalSheetOnArrival = false;
-let firstGoalPending = false;
 /** The screen shown before the current one (for the page slide). */
 let lastScreen: Screen | null = null;
 
@@ -341,15 +338,16 @@ function arrive(screen: Screen) {
     play(screen, PAGES.indexOf(screen) > PAGES.indexOf(lastScreen) ? 'from-right' : 'from-left');
   }
   lastScreen = screen;
-  if (screen === 'goals' && goalSheetOnArrival) {
-    goalSheetOnArrival = false;
-    sheets.open('goal-new');
-  } else if (isPage(screen) && !introduced.has(screen)) {
-    // (Opening the app on Home with no goal goes to Goals instead: see main().)
+  if (isPage(screen) && !introduced.has(screen)) {
     introduced.add(screen);
-    // Home opens with the goal popup, then the choice (2026-11-08); Teach keeps its objectives popup.
-    if (screen === 'today') practiceUi.openGoal();
+    // The app opens on flashcards (Blake, 2026-11-27): no goal popup, no choice in front of them. Teach keeps its objectives popup.
+    if (screen === 'today') practiceUi.openFlashcards();
     else sheets.open('teach-objectives');
+  }
+  // Goals is where the goal lives now (2026-11-27): arriving shows the live goal (and its check-in) or, with none, the new-goal sheet.
+  if (screen === 'goals') {
+    if (focusGoal(replica.library, practiceDay(Date.now(), replica.library.settings.dayStart))) practiceUi.showGoal();
+    else sheets.open('goal-new');
   }
   if (signInPending) {
     signInPending = false;
@@ -870,12 +868,6 @@ async function main() {
   });
   goalsUi = setupGoals(replica, songsHost, record, say, () => {
     sheets.close('goal-new');
-    // The first goal, asked for at launch: now Home opens with its objectives.
-    if (firstGoalPending) {
-      firstGoalPending = false;
-      introduced.delete('today');
-      shell.go('today');
-    }
   });
   theoryHost = createHost(replica, THEORY);
   const dayStart = () => replica.library.settings.dayStart;
@@ -924,12 +916,6 @@ async function main() {
   say(seeded.ok ? `Ready (${userId === 'local' ? 'this device only' : 'synced account'})` : `${FRETBOARD_DECK_NAME} failed: ${seeded.error}`);
   if (inviteFailed) say(inviteFailed);
   if (bandNotice) say(bandNotice);
-  // Opening on Home with no goal yet: Goals instead, with the new-goal sheet (no extra history entry).
-  if (startScreen(location.hash).screen === 'today' && !focusGoal(replica.library, practiceDay(Date.now(), replica.library.settings.dayStart))) {
-    history.replaceState(null, '', hashOf('goals'));
-    introduced.add('today');
-    goalSheetOnArrival = firstGoalPending = true;
-  }
   // Leaving a screen closes its sheets (a modal left open on a hidden screen would block the page); arriving may open a page's popup.
   shell = setupShell((screen) => (sheets.closeAll(), render(), screen === 'settings' ? void bandUi.refresh() : bandUi.forget(), arrive(screen)));
   // Swipe between Home and Teach (touch and trackpad); the page dots do the same.

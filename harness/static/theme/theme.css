@@ -1022,3 +1022,59 @@ button:hover { border-color: rgba(243, 230, 200, .55); }
 }
 [data-zg="sheet-goal-open"], [data-zg="sheet-practice-choice"] { border-radius: 18px; box-shadow: 0 24px 64px rgba(0, 0, 0, .6); }
 [data-zg="sheet-practice"], [data-zg="sheet-review"] { border-radius: 0; }
+
+/* =========================================================================
+   Flashcards first (Blake, 2026-11-27): notch-safe screens, and cards that
+   show right and wrong. Colour and state are data attributes set by the app
+   (data-result on the card, its feedback line and its choice buttons;
+   data-motion for the entrance and the reveal); no library, CSS only.
+   ========================================================================= */
+:root {
+  --zg-flash-good: #2f9e55;
+  --zg-flash-bad: #d63c3c;
+  --zg-flash-hard: var(--zg-color-warning);
+  --zg-safe-top: env(safe-area-inset-top, 0px);
+}
+
+/* Safe areas: the top bar and the first heading clear the status bar and notch (the page has viewport-fit=cover). */
+body {
+  padding-top: calc(12px + var(--zg-safe-top));
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+}
+/* Full-screen sheets: their own headers clear it too. */
+[data-zg="sheet-practice"] header, [data-zg="sheet-review"] header { padding-top: calc(16px + var(--zg-safe-top)); }
+[data-zg="sheet-objectives"] > div, [data-zg="sheet-teach-objectives"] > div { padding-top: var(--zg-safe-top); }
+
+/* The card: colour on the answer. Green is right or good; red is wrong or Again; Hard is the warning colour. */
+[data-zg="card"], [data-zg="teach-card"], [data-zg="review-card"] {
+  transition: border-color .18s ease, box-shadow .18s ease, background-color .18s ease;
+}
+[data-zg="review-card"] { padding: 4px 0; border: 2px solid transparent; border-radius: var(--zg-radius-lg); }
+[data-result="good"][data-zg$="card"] { border-color: var(--zg-flash-good); box-shadow: 0 0 0 3px rgba(47, 158, 85, .35); background-color: rgba(47, 158, 85, .16); }
+[data-result="bad"][data-zg$="card"] { border-color: var(--zg-flash-bad); box-shadow: 0 0 0 3px rgba(214, 60, 60, .35); background-color: rgba(214, 60, 60, .16); }
+[data-result="hard"][data-zg$="card"] { border-color: var(--zg-flash-hard); box-shadow: 0 0 0 3px rgba(154, 74, 26, .3); background-color: rgba(154, 74, 26, .14); }
+[data-zg$="feedback"][data-result]:not(:empty) { margin: 8px 0; padding: 10px 14px; border-radius: var(--zg-radius); font-weight: 650; color: #fff; }
+[data-zg$="feedback"][data-result="good"] { background: var(--zg-flash-good); }
+[data-zg$="feedback"][data-result="bad"] { background: var(--zg-flash-bad); }
+[data-zg$="feedback"][data-result="hard"] { background: var(--zg-flash-hard); }
+[data-zg="mc-choice"][data-result], [data-zg="teach-choice"][data-result], [data-zg="review-choice"][data-result] { color: #fff; border-color: transparent; opacity: 1; }
+[data-zg="mc-choice"][data-result="good"], [data-zg="teach-choice"][data-result="good"], [data-zg="review-choice"][data-result="good"] { background: var(--zg-flash-good); }
+[data-zg="mc-choice"][data-result="bad"], [data-zg="teach-choice"][data-result="bad"], [data-zg="review-choice"][data-result="bad"] { background: var(--zg-flash-bad); }
+[data-zg="review-choice"] { justify-content: flex-start; width: 100%; margin: 0; padding: 12px 16px; border-radius: var(--zg-radius); text-align: left; background: var(--zg-color-surface); }
+[data-zg="card-next"], [data-zg="teach-next"], [data-zg="review-next"] {
+  display: flex; width: 100%; min-height: 56px; margin: 8px 0 0; align-items: center; justify-content: center;
+  border-color: transparent; background: var(--zg-color-accent); color: var(--zg-color-on-accent);
+  font-family: var(--zg-font-display); font-size: 1.15rem; letter-spacing: .06em;
+}
+
+/* Motion: the next card slides in (the old one is already gone: it is the same element with new content); the answer drops in. */
+@keyframes zg-card-in { from { opacity: 0; transform: translateX(32px); } to { opacity: 1; transform: none; } }
+@keyframes zg-answer-in { from { opacity: 0; transform: translateY(-8px) scaleY(.94); } to { opacity: 1; transform: none; } }
+[data-zg$="card"][data-motion="enter"] { animation: zg-card-in .26s cubic-bezier(.2, .8, .2, 1) both; }
+[data-zg$="answer"][data-motion="reveal"] { transform-origin: top; animation: zg-answer-in .22s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  [data-zg$="card"][data-motion], [data-zg$="answer"][data-motion] { animation: none !important; }
+  [data-zg="card"], [data-zg="teach-card"], [data-zg="review-card"] { transition: none !important; }
+}

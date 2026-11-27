@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Zuniga Guitar</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="theme/icons/favicon-v10.ico" sizes="16x16 32x32 48x48">
@@ -56,6 +56,7 @@
             <p data-zg="card-feedback"></p>
             <button data-zg="reveal">Show answer</button>
             <button type="button" data-zg="card-read" hidden>Read in Chapter</button>
+            <button type="button" data-zg="card-next" hidden>Next card</button>
             <button data-zg="practice" hidden>Practise with the metronome</button>
             <button type="button" data-zg="card-tab" hidden>Show the tab</button>
             <div data-zg="rate" hidden>
@@ -154,6 +155,7 @@
             <p data-zg="teach-feedback"></p>
             <button data-zg="teach-reveal">Show answer</button>
             <button type="button" data-zg="teach-read" hidden>Read in Chapter</button>
+            <button type="button" data-zg="teach-next" hidden>Next card</button>
             <div data-zg="teach-rate" hidden>
               <button data-zg="teach-r-again">Again</button><button data-zg="teach-r-hard">Hard</button><button data-zg="teach-r-good">Good</button><button data-zg="teach-r-easy">Easy</button>
             </div>
@@ -466,7 +468,7 @@
     <dialog data-zg="sheet-review" aria-labelledby="zg-sheet-review-title">
       <div>
         <header>
-          <h2 id="zg-sheet-review-title">Practice without the instrument</h2>
+          <h2 id="zg-sheet-review-title">Flashcards</h2>
           <button type="button" data-zg="close-review" aria-label="Close">×</button>
         </header>
         <p data-zg="review-counts"></p>
@@ -483,13 +485,14 @@
               <p data-zg="review-feedback"></p>
               <button type="button" data-zg="review-reveal">Show answer</button>
               <button type="button" data-zg="review-read" hidden>Read in Chapter</button>
+              <button type="button" data-zg="review-next" hidden>Next card</button>
               <div data-zg="review-rate" hidden>
                 <button type="button" data-zg="review-r-again">Again</button><button type="button" data-zg="review-r-hard">Hard</button><button type="button" data-zg="review-r-good">Good</button><button type="button" data-zg="review-r-easy">Easy</button>
               </div>
             </div>
           </div>
         </div>
-        <button type="button" data-zg="review-choose-again">Back to the choice</button>
+        <button type="button" data-zg="review-choose-again">Practice with the instrument</button>
       </div>
     </dialog>
     <dialog data-zg="sheet-chapter" aria-labelledby="zg-sheet-chapter-title">

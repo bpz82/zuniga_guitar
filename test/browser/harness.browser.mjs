@@ -45,18 +45,21 @@ const step = (name) => console.log(`ok - ${name}`);
 // After such work, poll from here instead.
 /** Bottom sheets (native dialogs): open by their button, close by theirs, and read whether one is open. */
 const sheetIsOpen = (name) => page.evaluate((n) => document.querySelector(`[data-zg="sheet-${n}"]`).open, name);
-/** A page's objectives popup, if it is up: Start, the way a person would. */
+/** Closes a sheet if it is open: its close button (Escape if that is not showing). */
+const closeIfOpen = async (name) => {
+  if (!(await sheetIsOpen(name))) return false;
+  if (await page.isVisible(`[data-zg="close-${name}"]`)) await page.click(`[data-zg="close-${name}"]`);
+  else await page.keyboard.press('Escape');
+  await until((n) => !document.querySelector(`[data-zg="sheet-${n}"]`).open, name);
+  return true;
+};
+/**
+ * Past whatever opens over a screen, the way a person would. Home opens on
+ * the flashcards (2026-11-27): close them. Goals opens the goal popup (with
+ * no goal, the new-goal sheet): close it. A page's objectives popup: Start.
+ */
 const dismissIntro = async () => {
-  // Home opens with the goal popup, then the practice choice (2026-11-08): past both, to the deck.
-  if (await sheetIsOpen('goal-open')) {
-    // With a goal: Let's practise (then the choice). Without one: just close it.
-    await page.click((await page.isVisible('[data-zg="goal-open-next"]')) ? '[data-zg="goal-open-next"]' : '[data-zg="close-goal-open"]');
-    await until(() => !document.querySelector('[data-zg="sheet-goal-open"]').open);
-  }
-  if (await sheetIsOpen('practice-choice')) {
-    await page.click('[data-zg="close-practice-choice"]');
-    await until(() => !document.querySelector('[data-zg="sheet-practice-choice"]').open);
-  }
+  for (const name of ['review', 'goal-open', 'goal-new', 'practice-choice']) await closeIfOpen(name);
   for (const [name, start] of [['objectives', 'today-start'], ['teach-objectives', 'teach-start']]) {
     if (!(await sheetIsOpen(name))) continue;
     await page.click(`[data-zg="${start}"]`);
@@ -65,19 +68,16 @@ const dismissIntro = async () => {
 };
 /** Opens a screen the way a person would: the menu, then its item; then past the page's popup if it opens. */
 const show = async (screen) => {
+  await closeIfOpen('review'); // the flashcards Home opens with cover the menu button
   await page.click('[data-zg="menu"]');
   await page.click(screen === 'settings' ? '[data-zg="menu-settings"]' : `[data-zg="tab-${screen}"]`);
   await until((s) => !document.querySelector(`[data-zg="screen-${s}"]`).hidden, screen);
   await dismissIntro();
 };
-/** After the app (re)opens: ready, then past its opening (Start on a popup, Escape on the new-goal sheet). */
+/** After the app (re)opens: ready, then past its opening (the flashcards on Home, a popup elsewhere). */
 const ready = async () => {
   await page.waitForFunction(() => document.querySelector('[data-zg="status"]').textContent.includes('Ready'));
   await dismissIntro();
-  if (await sheetIsOpen('goal-new')) {
-    await page.keyboard.press('Escape');
-    await until(() => !document.querySelector('[data-zg="sheet-goal-new"]').open);
-  }
 };
 const openSheet = async (name) => {
   await page.click(`[data-zg="open-${name}"]`);
@@ -104,13 +104,15 @@ try {
   assert.match(await status(), /this device only/);
   const sheets = await page.evaluate(() => [...document.styleSheets].map((x) => [x.href.split('/').pop(), x.cssRules.length > 0]));
   assert.deepEqual(sheets, [['tokens.css', true], ['theme.css', true], ['base.css', true]], 'all three stylesheets load, in order');
-  // No goal yet: the app opens on Goals with the new-goal sheet, instead of Home's popup (no extra history entry).
-  assert.equal(new URL(page.url()).hash, '#/goals');
-  assert.equal(await sheetIsOpen('goal-new'), true);
+  // Flashcards first (Blake, 2026-11-27): even with no goal yet, the app opens on Home with the flashcards over it.
+  await until(() => document.querySelector('[data-zg="sheet-review"]').open);
+  assert.equal(new URL(page.url()).hash, '#/today');
+  assert.equal(await sheetIsOpen('goal-new'), false, 'no new-goal sheet at launch');
+  assert.equal(await sheetIsOpen('goal-open'), false, 'no goal popup at launch');
   assert.equal(await sheetIsOpen('objectives'), false);
-  await page.keyboard.press('Escape');
-  await until(() => !document.querySelector('[data-zg="sheet-goal-new"]').open);
-  step('opening with no goal yet: the new-goal sheet instead of the objectives popup');
+  await closeSheet('review');
+  assert.deepEqual(await visibleScreens(), ['screen-today'], 'Home is underneath');
+  step('opening with no goal yet: Home, with the flashcards on top (no goal sheet, no objectives popup)');
 
   // Home: the day's deck. Its objectives popup opens again from its button.
   await show('today');
@@ -172,7 +174,7 @@ try {
   assert.equal(await page.evaluate(() => window.zg.replica.library.cards.size), 224, 'plus the metronome\'s Free practice exercise, the 4 level-1 ear skills, the 183 cards of chapters 1 to 4 (the horizon) and the 4 Extras (off)');
   step('the review survives a reload (IndexedDB), still queued to sync');
 
-  // App shell routing. (Reloading on Home with no goal reopened Goals; back to Home.)
+  // App shell routing. (The reload reopened Home with its flashcards, closed by ready().)
   await show('today');
   assert.deepEqual(await visibleScreens(), ['screen-today']);
   await show('songs');
@@ -207,18 +209,23 @@ try {
   await show('cards');
   await page.goto(url); // reopen the app without a hash
   await page.waitForFunction(() => document.querySelector('[data-zg=\"status\"]').textContent.includes('Ready'));
-  assert.equal(new URL(page.url()).hash, '#/goals', 'opening the app with no goal: the new-goal sheet (Home and its popup once there is a goal)');
+  assert.equal(new URL(page.url()).hash, '#/today', 'opening the app (even with no goal): Home');
+  assert.equal(await sheetIsOpen('review'), true, 'with the flashcards on top');
+  assert.equal(await sheetIsOpen('goal-new'), false);
   await ready();
   await page.goto('about:blank'); // a fresh open (a hash-only change would not reload)
   await page.goto(`${url}#/practice`); // an old link to the merged Practice screen: Home, so the same opening
   await page.waitForFunction(() => document.querySelector('[data-zg=\"status\"]').textContent.includes('Ready'));
-  assert.equal(new URL(page.url()).hash, '#/goals');
+  assert.equal(new URL(page.url()).hash, '#/today');
+  assert.equal(await sheetIsOpen('review'), true, 'an old Practice link: the flashcards too');
+  await ready();
   await page.goto('about:blank');
   await page.goto(`${url}#/cards`);
-  await ready();
-  assert.deepEqual(await visibleScreens(), ['screen-cards'], 'a link opens its screen, no popup');
-  assert.equal(await sheetIsOpen('objectives'), false);
-  step('shell: opening the app goes to Home (with no goal, the new-goal sheet); links open their screen');
+  await page.waitForFunction(() => document.querySelector('[data-zg=\"status\"]').textContent.includes('Ready'));
+  assert.deepEqual(await visibleScreens(), ['screen-cards'], 'a link opens its screen');
+  assert.equal(await sheetIsOpen('review'), false, 'no flashcards over another screen\'s link');
+  assert.equal(await sheetIsOpen('objectives'), false, 'no popup');
+  step('shell: opening the app (no hash, #/today or an old #/practice link) goes to Home with the flashcards; other links open their screen with nothing on top');
 
   // Navigation (2026-11-03): one menu button in the top corner; no tab bar, no side nav, no gear.
   const menuOpen = () => page.evaluate(() => [document.querySelector('[data-zg="menu"]').getAttribute('aria-expanded'), document.querySelector('[data-zg="menu-list"]').hasAttribute('data-open')]);
@@ -291,7 +298,9 @@ try {
 
   await page.evaluate(() => (location.hash = '#/goals'));
   await arrive('goals');
-  await openSheet('goal-new');
+  // Goals with no goal yet (2026-11-27): arriving opens the new-goal sheet (the app itself opens on the flashcards).
+  await until(() => document.querySelector('[data-zg="sheet-goal-new"]').open);
+  assert.equal(await sheetIsOpen('goal-open'), false, 'no goal popup without a goal');
   assert.equal(await page.evaluate(() => document.querySelector('[data-zg="sheet-goal-new"]').matches(':modal')), true, 'a modal sheet');
   // A tap on the dimmed page lands on the sheet's backdrop (hit-tested as the dialog), never on the page.
   const hit = await page.evaluate(() => [document.elementFromPoint(20, 20) === document.querySelector('[data-zg="sheet-goal-new"]'), document.elementFromPoint(40, 830)?.dataset.zg ?? null]);
@@ -646,8 +655,11 @@ try {
   step('recorder: list, play, rename, archive and restore takes (no delete)');
 
   // Goals: "write a new record by X" with a timed task and a daily songwriting prompt (it is the morning session now).
-  await show('goals');
-  await openSheet('goal-new');
+  // The first goal: Goals from the menu opens the new-goal sheet by itself (2026-11-27).
+  await page.click('[data-zg="menu"]');
+  await page.click('[data-zg="tab-goals"]');
+  await arrive('goals');
+  await until(() => document.querySelector('[data-zg="sheet-goal-new"]').open);
   await page.selectOption('[data-zg="goal-kind"]', 'general');
   await page.fill('[data-zg="goal-what"]', 'Write a new record');
   await page.fill('[data-zg="goal-why"]', 'Ten new songs by spring');
@@ -661,7 +673,17 @@ try {
   const blockText = await page.textContent('[data-zg="blocks"]');
   assert.match(blockText, /10 min in Chord Chemistry · 10 min/);
   assert.match(blockText, /Songwriting prompt · 1 min · .*[Rr]ecord.* \(1 × \d+ min, recorded\)/);
-  step('goals: a deadline goal from the intake form; its timed task and today\'s songwriting prompt show in the session');
+  // Back on Goals with a live goal: the goal popup (2026-11-27), not the new-goal sheet.
+  await show('today');
+  await page.click('[data-zg="menu"]');
+  await page.click('[data-zg="tab-goals"]');
+  await arrive('goals');
+  await until(() => document.querySelector('[data-zg="sheet-goal-open"]').open);
+  assert.equal(await sheetIsOpen('goal-new'), false);
+  assert.equal(await page.textContent('[data-zg="goal-open-what"]'), 'Write a new record');
+  await closeSheet('goal-open');
+  assert.deepEqual(await visibleScreens(), ['screen-goals'], 'the goals list is underneath');
+  step('goals: the first goal from the Goals menu item (the new-goal sheet opens by itself); its timed task and today\'s songwriting prompt show in the session; Goals then opens the goal popup');
 
   assert.match(await page.textContent('[data-zg="today-blocks"]'), /10 min in Chord Chemistry · 10 min.*Songwriting prompt · 1 min/, 'Today lists the goal blocks');
   assert.equal(await page.textContent('[data-zg="goal-focus"]'), 'Write a new record', 'the goal leads Today');
@@ -749,6 +771,13 @@ try {
       assert.match(await page.textContent('[data-zg="card-feedback"]'), /^✗ The answer: /);
       const r = await page.evaluate((id) => window.zg.replica.library.reviews.get(id)[0], cardId);
       assert.deepEqual([r.rating, r.details.correct, r.details.lesson], ['again', false, 1]);
+      // A wrong answer stays on its card (red, with Read in Chapter) until Next (2026-11-27).
+      assert.equal(await page.getAttribute('[data-zg="card"]', 'data-card'), cardId, 'the result stays on its card');
+      assert.equal(await page.getAttribute('[data-zg="card"]', 'data-result'), 'bad');
+      assert.ok(await page.isVisible('[data-zg="card-read"]'), 'Read in Chapter after a miss');
+      await page.click('[data-zg="card-next"]');
+      await until(() => document.querySelector('[data-zg="card-feedback"]').textContent === '' && document.querySelector('[data-zg="card-next"]').hidden);
+      assert.equal(await page.isVisible('[data-zg="card-read"]'), false, 'the next card starts clean');
       seen.add('mc');
       continue;
     }
@@ -760,11 +789,14 @@ try {
       await until((args) => (window.zg.replica.library.reviews.get(args.id) ?? []).length === args.n + 1, { id: cardId, n: before });
       const r = await page.evaluate((id) => window.zg.replica.library.reviews.get(id).at(-1), cardId);
       assert.deepEqual([r.rating, r.details.lesson], ['good', 1]);
+      // Good flashes green and moves on by itself (no Next).
+      await until((id) => document.querySelector('[data-zg="card"]').dataset.card !== id, cardId);
       seen.add('qa');
       continue;
     }
     await page.click('[data-zg="r-good"]');
     await until((args) => (window.zg.replica.library.reviews.get(args.id) ?? []).length === args.n + 1, { id: cardId, n: before });
+    await until((id) => document.querySelector('[data-zg="card"]').dataset.card !== id, cardId);
   }
   assert.deepEqual([...seen].sort(), ['mc', 'qa'], 'both card types came up in the silent burst');
   // Badges: the missed multiple-choice card's 1-minute step comes due. The gig-night step above moved the
@@ -827,7 +859,8 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => (location.hash = '#/today'));
   await arrive('today');
-  assert.equal(await sheetIsOpen('goal-open'), true, 'Home opens with the goal popup the first time');
+  await until(() => document.querySelector('[data-zg="sheet-review"]').open);
+  assert.equal(await sheetIsOpen('goal-open'), false, 'Home opens with the flashcards the first time, not the goal popup');
   assert.equal(await page.textContent('[data-zg="today-lesson"]'), 'On Teach: Lesson 2 · Frequency, period and pitch (swipe left)');
   await dismissIntro();
   assert.ok(await page.isVisible('[data-zg="pager"]'), 'the page dots show on Home');
@@ -859,9 +892,13 @@ try {
   } else {
     await page.click(`[data-zg="teach-choice"] >> text="${tc.answer}"`);
     await until(() => document.querySelector('[data-zg="teach-feedback"]').textContent.startsWith('✓'));
+    // A multiple-choice result (right or wrong) stays on its card until Next (2026-11-27).
+    assert.equal(await page.getAttribute('[data-zg="teach-card"]', 'data-card'), teachCard, 'the result stays on its card');
+    await page.click('[data-zg="teach-next"]');
   }
   await until((id) => (window.zg.replica.library.reviews.get(id) ?? []).some((r) => r.details.lesson >= 1 && r.at >= Date.now() - 60_000), teachCard);
-  assert.notEqual(await page.getAttribute('[data-zg="teach-card"]', 'data-card'), teachCard, 'the next card');
+  await until((id) => !['', id].includes(document.querySelector('[data-zg="teach-card"]').dataset.card ?? ''), teachCard);
+  assert.equal(await page.textContent('[data-zg="teach-feedback"]'), '', 'the next card carries no feedback from this one');
   step('Teach: a popup of today\'s objectives from the current chapter (opaque, like Home), then the reading and the lesson deck; answers go through the contract');
 
   // Swiping: touch strokes and trackpad gestures move between Home and Teach; the dots mark the page.
@@ -980,34 +1017,43 @@ try {
   await signin.fill('[data-zg="email"]', 'blake@example.com');
   await signin.click('[data-zg="sign-in"]');
   await signin.waitForFunction(() => document.querySelector('[data-zg="signin-note"]').textContent.startsWith('Check your email'));
-  assert.equal(await signin.evaluate(() => document.querySelector('[data-zg="sheet-goal-new"]').open), true, 'on top of the opening (no goal yet: the new-goal sheet)');
+  assert.deepEqual(await signin.evaluate(() => [location.hash, document.querySelector('[data-zg="sheet-review"]').open, document.querySelector('[data-zg="sheet-goal-new"]').open]), ['#/today', true, false], 'on top of the opening (Home with the flashcards, no goal sheet, even with no goal yet)');
   await signin.click('[data-zg="signin-later"]');
   await signin.waitForFunction(() => !document.querySelector('[data-zg="sheet-signin"]').open);
-  assert.deepEqual(await signin.evaluate(() => [location.hash, document.querySelector('[data-zg="sheet-goal-new"]').open]), ['#/goals', true], 'and the opening carries on underneath');
-  step('sign-in: signed out with a connection set up, the popup opens at launch, on top of the opening; Not now keeps this device only');
+  assert.deepEqual(await signin.evaluate(() => [location.hash, document.querySelector('[data-zg="sheet-review"]').open]), ['#/today', true], 'and the flashcards carry on underneath');
+  step('sign-in: signed out with a connection set up, the popup opens at launch, on top of the flashcards; Not now keeps this device only');
 
-  // The first goal, from the opening's new-goal sheet: once saved, Home opens with its popup for it.
+  // The first goal, from Goals in the menu (2026-11-27): the new-goal sheet opens by itself there.
+  await signin.click('[data-zg="close-review"]');
+  await signin.waitForFunction(() => !document.querySelector('[data-zg="sheet-review"]').open);
+  await signin.click('[data-zg="menu"]');
+  await signin.click('[data-zg="tab-goals"]');
+  await signin.waitForFunction(() => location.hash === '#/goals' && document.querySelector('[data-zg="sheet-goal-new"]').open);
+  assert.equal(await signin.evaluate(() => document.querySelector('[data-zg="sheet-goal-open"]').open), false, 'no goal popup without a goal');
   await signin.fill('[data-zg="goal-what"]', 'Open mic');
   await signin.fill('[data-zg="goal-deadline"]', '2026-12-01');
   await signin.fill('[data-zg="goal-tasks"]', '10 min on the opener');
   await signin.click('[data-zg="goal-save"]');
-  await signin.waitForFunction(() => location.hash === '#/today' && document.querySelector('[data-zg="sheet-goal-open"]').open);
+  await signin.waitForFunction(() => location.hash === '#/goals' && !document.querySelector('[data-zg="sheet-goal-new"]').open && document.querySelectorAll('[data-zg="goals-list"] [data-zg="goal"]').length === 1);
+  // Opening again with a goal: still the flashcards (sign-in on top while signed out), not the goal popup.
+  await signin.goto(url);
+  await signin.waitForFunction(() => document.querySelector('[data-zg="status"]').textContent.includes('Ready'));
+  assert.deepEqual(await signin.evaluate(() => [location.hash, document.querySelector('[data-zg="sheet-review"]').open, document.querySelector('[data-zg="sheet-goal-open"]').open, document.querySelector('[data-zg="sheet-signin"]').open]), ['#/today', true, false, true], 'Home\'s flashcards, with sign-in on top while signed out; no goal popup');
+  await signin.click('[data-zg="signin-later"]');
+  await signin.waitForFunction(() => !document.querySelector('[data-zg="sheet-signin"]').open);
+  await signin.click('[data-zg="close-review"]');
+  await signin.waitForFunction(() => !document.querySelector('[data-zg="sheet-review"]').open);
+  // Goals with a live goal: the goal popup; Let's practise gives way to the choice.
+  await signin.click('[data-zg="menu"]');
+  await signin.click('[data-zg="tab-goals"]');
+  await signin.waitForFunction(() => location.hash === '#/goals' && document.querySelector('[data-zg="sheet-goal-open"]').open);
   assert.equal(await signin.textContent('[data-zg="goal-open-what"]'), 'Open mic');
-  // Let's practise: the goal popup gives way to the choice, with nothing behind it.
+  assert.equal(await signin.evaluate(() => document.querySelector('[data-zg="sheet-goal-new"]').open), false);
   await signin.click('[data-zg="goal-open-next"]');
   await signin.waitForFunction(() => !document.querySelector('[data-zg="sheet-goal-open"]').open && document.querySelector('[data-zg="sheet-practice-choice"]').open);
   await signin.click('[data-zg="close-practice-choice"]');
   await signin.waitForFunction(() => !document.querySelector('[data-zg="sheet-practice-choice"]').open);
-  // Opening again with a goal: the goal popup, nothing else.
-  await signin.goto(url);
-  await signin.waitForFunction(() => document.querySelector('[data-zg="status"]').textContent.includes('Ready'));
-  assert.deepEqual(await signin.evaluate(() => [location.hash, document.querySelector('[data-zg="sheet-goal-open"]').open, document.querySelector('[data-zg="sheet-signin"]').open]), ['#/today', true, true], 'Home\'s goal popup, with sign-in on top while signed out');
-  await signin.click('[data-zg="signin-later"]');
-  await signin.click('[data-zg="goal-open-next"]');
-  await signin.waitForFunction(() => document.querySelector('[data-zg="sheet-practice-choice"]').open);
-  await signin.click('[data-zg="close-practice-choice"]');
-  await signin.waitForFunction(() => !document.querySelector('[data-zg="sheet-practice-choice"]').open);
-  step('first goal: saving it from the opening sheet opens Home with the goal popup, then the choice; opening the app again shows the goal popup first');
+  step('first goal: saved from Goals (its new-goal sheet); opening the app again still shows the flashcards; Goals then shows the goal popup, and Let\'s practise the choice');
 
   // Signed in: no popup; a tab added here is backed up to the user's own folder on sync.
   await signin.evaluate(() => localStorage.setItem('fake-session', '1'));
@@ -1192,7 +1238,9 @@ try {
   const blake = await device(OWNER);
   await blake.p.goto(url);
   await blake.p.waitForFunction(() => /Synced/.test(document.querySelector('[data-zg="status"]').textContent));
-  await blake.p.keyboard.press('Escape'); // no goal yet: past the new-goal sheet
+  // The app opens on the flashcards (2026-11-27): close them.
+  await blake.p.waitForFunction(() => document.querySelector('[data-zg="sheet-review"]').open);
+  await blake.p.click('[data-zg="close-review"]');
   await go(blake.p, 'songs');
   for (const [n, title] of ['Blackbird', 'Wonderwall'].entries()) {
     await blake.p.fill('[data-zg="songs-new"]', title);
@@ -1359,7 +1407,7 @@ try {
   await sam.p.fill('[data-zg="code"]', '123456');
   await sam.p.click('[data-zg="verify"]');
   await sam.p.waitForFunction(() => /Synced/.test(document.querySelector('[data-zg="status"]').textContent));
-  assert.equal(await sam.p.evaluate(() => window.zg.shell.current()), 'goals', 'an owner app: no goal yet, so Goals');
+  assert.equal(await sam.p.evaluate(() => window.zg.shell.current()), 'today', 'an owner app: Home (flashcards first, even with no goal yet)');
   assert.equal(server.members.has(NEWBIE), false, 'a sign-up without a link stays an owner');
   assert.deepEqual(await sam.p.evaluate(() => [document.querySelector('[data-zg="sheet-install"]').open, document.querySelector('[data-zg="install-open"]').hidden]), [false, true], 'owners: no phone popup, as before');
   // Blake opening an invite link on his own, signed-in phone: nothing joins, nothing is kept.
@@ -1379,7 +1427,9 @@ try {
   await nyPage.goto(url);
   await nyPage.waitForFunction(() => document.querySelector('[data-zg="status"]').textContent.includes("Using this device's time zone (America/New_York)"));
   assert.equal(await nyPage.evaluate(() => window.zg.replica.library.settings.dayStart.timeZone), 'America/New_York');
-  await nyPage.keyboard.press('Escape'); // no goal yet: past the new-goal sheet, to Home's deck
+  // Past the flashcards the app opens on (2026-11-27), to Home's deck.
+  await nyPage.waitForFunction(() => document.querySelector('[data-zg="sheet-review"]').open);
+  await nyPage.click('[data-zg="close-review"]');
   await nyPage.evaluate(() => (location.hash = '#/today'));
   await nyPage.waitForFunction(() => !document.querySelector('[data-zg="screen-today"]').hidden && !document.querySelector('dialog[open]'));
   await nyPage.click('[data-zg="mx-start"]');
@@ -1459,10 +1509,11 @@ try {
     };
     await p.goto(url);
     await p.waitForFunction(() => document.querySelector('[data-zg="status"]').textContent.includes('Ready'));
-    // Songs first (the sequence plays them as cards), then the first goal.
-    await wait(() => document.querySelector('[data-zg="sheet-goal-new"]').open);
-    await p.keyboard.press('Escape');
-    await wait(() => !document.querySelector('[data-zg="sheet-goal-new"]').open);
+    // Songs first (the sequence plays them as cards), then the first goal. The app opens on the flashcards (2026-11-27): close them.
+    await wait(() => document.querySelector('[data-zg="sheet-review"]').open);
+    assert.equal(await open('goal-new'), false, 'no new-goal sheet at launch');
+    await p.click('[data-zg="close-review"]');
+    await wait(() => !document.querySelector('[data-zg="sheet-review"]').open);
     await p.evaluate(() => (location.hash = '#/songs'));
     await wait(() => !document.querySelector('[data-zg="screen-songs"]').hidden);
     let n = 0;
@@ -1484,16 +1535,24 @@ try {
       for (let d = 1; d <= 8; d++) at.push(base + d * 3 * D, base + d * 3 * D + D);
       return window.zg.replica.restore(at.map((t, i) => ({ v: 1, id: `lapse-${i}`, at: t, device: 'old-phone', type: 'review', cardId: card.id, rating: i > 0 && i % 2 === 0 ? 'again' : 'good', durationMs: 60000 })));
     });
+    // Goals with no goal yet: the new-goal sheet opens by itself.
     await p.evaluate(() => (location.hash = '#/goals'));
-    await p.click('[data-zg="open-goal-new"]');
+    await wait(() => location.hash === '#/goals' && document.querySelector('[data-zg="sheet-goal-new"]').open);
     await p.fill('[data-zg="goal-what"]', 'Open mic');
     await p.fill('[data-zg="goal-why"]', 'Play three songs in front of people');
     await p.fill('[data-zg="goal-deadline"]', '2026-12-20');
     await p.fill('[data-zg="goal-tasks"]', '10 min on the opener');
     await p.click('[data-zg="goal-save"]');
+    await wait(() => !document.querySelector('[data-zg="sheet-goal-new"]').open && document.querySelectorAll('[data-zg="goals-list"] [data-zg="goal"]').length === 1);
 
-    // 1. The goal popup first, with a way to edit it.
-    await wait(() => location.hash === '#/today' && document.querySelector('[data-zg="sheet-goal-open"]').open);
+    // 1. Opening the app with a goal: still the flashcards, no goal popup. Goals shows the goal, with a way to edit it.
+    await p.evaluate(() => history.replaceState(null, '', '#/today')); // reopen on Home (the app's own opening)
+    await reload();
+    await wait(() => location.hash === '#/today' && document.querySelector('[data-zg="sheet-review"]').open);
+    assert.equal(await open('goal-open'), false, 'no goal popup at launch, goal or not');
+    await p.click('[data-zg="close-review"]');
+    await p.evaluate(() => (location.hash = '#/goals'));
+    await wait(() => location.hash === '#/goals' && document.querySelector('[data-zg="sheet-goal-open"]').open);
     assert.equal(await text('goal-open-what'), 'Open mic');
     assert.match(await text('goal-open-when'), /Due Sun 20 Dec · 41 days to go/);
     assert.equal(await p.isHidden('[data-zg="goal-open-checkin"]'), true, '41 days out: no check-in yet');
@@ -1555,10 +1614,13 @@ try {
     await p.click('[data-zg="practice-start"]');
     await wait(() => window.__wake.at(-1) === 'request:screen');
     await p.clock.runFor(30_000);
+    // The run started from Goals' popup; reopen the app on Home (its URL, without leaving the run).
+    await p.evaluate(() => history.replaceState(null, '', '#/today'));
     await reload();
-    // A run in progress: Home skips the goal popup and goes straight to "Back to practice" (Fable review item 8).
+    // A run in progress: Home skips the flashcards and goes straight to "Back to practice" (Fable review item 8).
     await p.waitForSelector('[data-zg="practice-resume"]', { state: 'visible' });
     assert.equal(await open('goal-open'), false, 'no goal popup over a run in progress');
+    assert.equal(await open('review'), false, 'no flashcards over a run in progress');
     assert.equal(await p.evaluate(() => document.activeElement?.dataset.zg), 'practice-resume');
     await p.click('[data-zg="practice-resume"]');
     await wait(() => document.querySelector('[data-zg="sheet-practice"]').open);
@@ -1762,7 +1824,14 @@ try {
     await p.click('[data-zg="review-mode-due"]');
     await wait(() => document.querySelector('[data-zg="review-kind"]').textContent === 'New');
     await shot('10-review-due-today');
-    const answerOne = async (rating) => {
+    // (Next blanks the card id for a moment before drawing the next one: wait for a real id.)
+    const movedOn = (id) => wait((x) => !['', x].includes(document.querySelector('[data-zg="review-card"]').dataset.card ?? '') || document.querySelector('[data-zg="review-empty"]:not([hidden])') !== null, id);
+    /**
+     * Answers the card on show (2026-11-27). A Q/A Good flashes green and moves on by itself. A result that
+     * stays (a miss, Again or Hard, or any multiple-choice answer) holds the card until Next: Next is tapped
+     * unless `hold`, which leaves the held card on screen for the caller.
+     */
+    const answerOne = async (rating, { hold = false } = {}) => {
       const id = await p.getAttribute('[data-zg="review-card"]', 'data-card');
       const c = await p.evaluate((x) => window.zg.theory.content(x), id);
       if (c.type === 'qa') {
@@ -1772,11 +1841,22 @@ try {
         const pick = rating === 'again' ? c.wrong[0] : c.answer;
         await p.click(`[data-zg="review-choice"] >> text="${pick}"`);
       }
-      await wait((x) => document.querySelector('[data-zg="review-card"]').dataset.card !== x || document.querySelector('[data-zg="review-empty"]:not([hidden])') !== null, id);
+      const held = c.type === 'mc' || rating === 'again' || rating === 'hard';
+      if (!held) {
+        await movedOn(id);
+        return id;
+      }
+      await wait(() => !document.querySelector('[data-zg="review-next"]').hidden);
+      assert.equal(await p.getAttribute('[data-zg="review-card"]', 'data-card'), id, 'the result stays on its card until Next');
+      if (hold) return id;
+      await p.click('[data-zg="review-next"]');
+      await movedOn(id);
       return id;
     };
-    const missed = await answerOne('again');
-    assert.equal(await p.isVisible('[data-zg="review-read"]'), true, 'Read in Chapter after a miss');
+    const missed = await answerOne('again', { hold: true });
+    assert.equal(await p.getAttribute('[data-zg="review-card"]', 'data-result'), 'bad', 'a miss shows red');
+    assert.match(await text('review-feedback'), /^✗ /);
+    assert.equal(await p.isVisible('[data-zg="review-read"]'), true, 'Read in Chapter after a miss, before Next');
     await p.click('[data-zg="review-read"]');
     await wait(() => document.querySelector('[data-zg="sheet-chapter"]').open);
     assert.match(await text('chapter-title'), /^Chapter 1 · /);
@@ -1785,7 +1865,36 @@ try {
     assert.ok(!/https?:\/\//.test(await p.evaluate(() => document.querySelector('[data-zg="sheet-chapter"]').innerText)), 'no links invented');
     await shot('11-read-in-chapter');
     await p.click('[data-zg="close-chapter"]');
+    await wait(() => !document.querySelector('[data-zg="sheet-chapter"]').open);
     assert.ok(missed);
+    // Next: the next card starts clean, with nothing of the missed one (Blake's screenshot, 2026-11-27: the
+    // last card's ✕ box and "Read in Chapter" showed on the next card).
+    assert.equal(await p.getAttribute('[data-zg="review-card"]', 'data-card'), missed, 'still the missed card after reading');
+    await p.click('[data-zg="review-next"]');
+    await movedOn(missed);
+    const after = await p.evaluate(() => {
+      const q = (z) => document.querySelector(`[data-zg="${z}"]`);
+      const visible = (el) => !!el && !el.hidden && el.getClientRects().length > 0;
+      return {
+        card: q('review-card').dataset.card,
+        result: q('review-card').getAttribute('data-result'),
+        feedback: q('review-feedback').textContent,
+        feedbackResult: q('review-feedback').getAttribute('data-result'),
+        read: visible(q('review-read')),
+        next: visible(q('review-next')),
+        marked: [...document.querySelectorAll('[data-zg="review-choice"]')].filter((b) => b.dataset.result || b.disabled).length,
+        text: q('review-card').textContent,
+      };
+    });
+    assert.notEqual(after.card, missed, 'a new card');
+    assert.equal(after.result, null, 'no red or green carried over');
+    assert.equal(after.feedback, '', 'no feedback text from the last card');
+    assert.equal(after.feedbackResult, null);
+    assert.equal(after.read, false, 'no Read in Chapter from the last card');
+    assert.equal(after.next, false, 'no Next until this card is answered');
+    assert.equal(after.marked, 0, 'no marked or locked choices');
+    assert.ok(!/[✓✗✕]/.test(after.text), 'no ✓/✗ box on the new card');
+    step('review: a miss stays on its card (red, Read in Chapter) until Next; the next card shows nothing of the last one');
     // A good answer clears the button; Due today stops after its daily allowance of new cards.
     for (let i = 0; i < 9; i++) await answerOne('good');
     await wait(() => document.querySelector('[data-zg="review-empty"]:not([hidden])') !== null);
@@ -1809,7 +1918,13 @@ try {
     await p.clock.setSystemTime(new Date('2026-12-08T18:00:00Z'));
     await p.evaluate(() => history.replaceState(null, '', '#/today')); // the improv step left the page on Record
     await reload();
-    await wait(() => document.querySelector('[data-zg="sheet-goal-open"]').open);
+    // The app opens on the flashcards (2026-11-27), not the goal popup: the check-in is on Goals.
+    await wait(() => document.querySelector('[data-zg="sheet-review"]').open);
+    assert.equal(await open('goal-open'), false, 'no goal popup at launch, even with a check-in due');
+    await p.click('[data-zg="close-review"]');
+    await p.click('[data-zg="menu"]');
+    await p.click('[data-zg="tab-goals"]');
+    await wait(() => location.hash === '#/goals' && document.querySelector('[data-zg="sheet-goal-open"]').open);
     assert.equal(await p.isVisible('[data-zg="goal-open-checkin"]'), true);
     const minutesADay = await p.evaluate(() => [...window.zg.replica.library.goals.values()][0].dailyMinutes);
     assert.equal(await text('goal-open-checkin-text'), `14-day check-in: 13 days to go. Is ${minutesADay} minutes a day still right?`);

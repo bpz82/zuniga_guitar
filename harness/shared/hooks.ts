@@ -43,7 +43,7 @@ const STATIC = [
   'practice-end-early', 'practice-song-leech', 'practice-finish-title', 'practice-finish-note',
   // practice without: Due today / Do more, the card, Read in Chapter
   'review-mode-due', 'review-mode-more', 'review-counts', 'review-stage', 'review-deck', 'review-empty', 'review-kind', 'review-card', 'review-question',
-  'review-answer', 'review-choices', 'review-feedback', 'review-reveal', 'review-rate', 'review-read', 'review-choose-again', 'card-read', 'teach-read',
+  'review-answer', 'review-choices', 'review-feedback', 'review-reveal', 'review-rate', 'review-read', 'review-next', 'card-next', 'teach-next', 'review-choose-again', 'card-read', 'teach-read',
   'chapter-title', 'chapter-card', 'chapter-lessons',
   // settings: quiet hours
   'quiet-start', 'quiet-end', 'save-quiet',
