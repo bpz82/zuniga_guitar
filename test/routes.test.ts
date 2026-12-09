@@ -1,12 +1,12 @@
 /** App shell routing (pure parts): hashes and the start screen. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { APP_SHEETS, BADGED, badgeText, DEFAULT_SCREEN, hashOf, homeFor, isPage, MAX_BADGE, MEMBER_SCREENS, MENU, MENU_LABEL, PAGES, pageAfter, parseHash, SCREENS, screenFor, screensFor, SHEETS, startScreen, TABS } from '../harness/shared/routes.ts';
+import { APP_SHEETS, BADGED, badgeText, DEFAULT_SCREEN, hashOf, homeFor, isPage, LAUNCH_HASHES, MAX_BADGE, MEMBER_SCREENS, MENU, MENU_ACTION_LABEL, MENU_ACTION_SCREEN, MENU_ACTIONS, MENU_LABEL, PAGES, pageAfter, parseHash, SCREENS, screenFor, screensFor, SHEETS, startScreen, TABS } from '../harness/shared/routes.ts';
 
-test('the screens: Home ("today") first, Teach, the module screens, Settings', () => {
-  assert.deepEqual([...TABS], ['today', 'teach', 'songs', 'ear', 'record', 'goals', 'cards']);
+test('the screens: the daily session first (2026-12-08), Home ("today"), Teach, the module screens, Settings', () => {
+  assert.deepEqual([...TABS], ['session', 'today', 'teach', 'songs', 'ear', 'record', 'goals', 'cards']);
   assert.deepEqual([...SCREENS], [...TABS, 'settings']);
-  assert.equal(DEFAULT_SCREEN, 'today');
+  assert.equal(DEFAULT_SCREEN, 'session', 'the app opens on the daily session (Blake, 2026-12-08)');
   assert.ok(!(SCREENS as readonly string[]).includes('practice'), 'Practice is part of Today now');
 });
 
@@ -21,20 +21,31 @@ test('hashes: every screen round-trips; anything else is no screen', () => {
 test('start screen: a valid hash wins (links, reloads) and is kept as is', () => {
   assert.deepEqual(startScreen('#/goals'), { screen: 'goals', replace: false });
   assert.deepEqual(startScreen('#/settings'), { screen: 'settings', replace: false });
+  assert.deepEqual(startScreen('#/session'), { screen: 'session', replace: false });
+  assert.deepEqual(startScreen('#/cards'), { screen: 'cards', replace: false });
 });
 
-test('start screen with no hash (opening the app): always Today, so the goal comes first; the URL gets the hash without a new history entry', () => {
-  assert.deepEqual(startScreen(''), { screen: 'today', replace: true });
-  assert.deepEqual(startScreen('#/nope'), { screen: 'today', replace: true }, 'a bad hash is replaced');
-  assert.deepEqual(startScreen('#/practice'), { screen: 'today', replace: true }, 'an old Practice link lands on Today, where practice now is');
+test('start screen when opening the app (no hash, Home\'s own #/today, an old #/practice link, a bad hash): the daily session; the URL rewritten without a new history entry', () => {
+  assert.deepEqual(startScreen(''), { screen: 'session', replace: true });
+  assert.deepEqual(startScreen('#/today'), { screen: 'session', replace: true }, 'the hash the app kept while it opened on Home');
+  assert.deepEqual([...LAUNCH_HASHES], ['#/today', '#/today/']);
+  assert.deepEqual(startScreen('#/nope'), { screen: 'session', replace: true }, 'a bad hash is replaced');
+  assert.deepEqual(startScreen('#/practice'), { screen: 'session', replace: true }, 'an old Practice link');
+  assert.equal(parseHash('#/today'), 'today', 'Home itself is still a screen: the menu and links inside the app reach it');
 });
 
 // ------------------------------------------------ social-style bar (2026-11-01) --
 
-test('menu (2026-11-03): Home, Teach, Record, Songs, Ear training, Goals, Cards, Settings; every screen exactly once', () => {
-  assert.deepEqual([...MENU], ['today', 'teach', 'record', 'songs', 'ear', 'goals', 'cards', 'settings']);
+test('menu (2026-11-03; Session first, 2026-12-08): Session, Home, Teach, Record, Songs, Ear training, Goals, Cards, Settings; every screen exactly once', () => {
+  assert.deepEqual([...MENU], ['session', 'today', 'teach', 'record', 'songs', 'ear', 'goals', 'cards', 'settings']);
   assert.deepEqual([...MENU].sort(), [...SCREENS].sort());
-  assert.deepEqual(MENU.map((m) => MENU_LABEL[m]), ['Home', 'Teach', 'Record', 'Songs', 'Ear training', 'Goals', 'Cards', 'Settings']);
+  assert.deepEqual(MENU.map((m) => MENU_LABEL[m]), ['Session', 'Home', 'Teach', 'Record', 'Songs', 'Ear training', 'Goals', 'Cards', 'Settings']);
+});
+
+test('menu entries that open part of Home (2026-12-08): Flashcards (the launch screen until the session) and the full Metronome', () => {
+  assert.deepEqual([...MENU_ACTIONS], ['flashcards', 'metronome']);
+  assert.deepEqual(MENU_ACTIONS.map((a) => MENU_ACTION_LABEL[a]), ['Flashcards', 'Metronome']);
+  for (const a of MENU_ACTIONS) assert.equal(MENU_ACTION_SCREEN[a], 'today');
 });
 
 test('pages: Home then Teach; a swipe left goes to the page on the right and back; nothing past the ends or off the pages', () => {
@@ -73,7 +84,7 @@ test('roles: an owner reaches every screen; a band member only Songs and Setting
   assert.deepEqual([...screensFor('owner')], [...SCREENS]);
   assert.deepEqual([...MEMBER_SCREENS], ['songs', 'settings']);
   assert.deepEqual([...screensFor('member')], ['songs', 'settings']);
-  assert.equal(homeFor('owner'), 'today');
+  assert.equal(homeFor('owner'), 'session');
   assert.equal(homeFor('member'), 'songs');
 });
 
@@ -86,5 +97,6 @@ test('roles: a band member\'s links to any other screen lead nowhere (he lands o
   }
   assert.deepEqual(startScreen('', 'member'), { screen: 'songs', replace: true });
   assert.deepEqual(startScreen('#/nope', 'member'), { screen: 'songs', replace: true });
-  assert.deepEqual(startScreen(''), { screen: 'today', replace: true }, 'an owner by default, exactly as before');
+  assert.deepEqual(startScreen(''), { screen: 'session', replace: true }, 'an owner by default: the daily session');
+  assert.deepEqual(startScreen('#/today', 'member'), { screen: 'songs', replace: true }, 'a band member still opens on Songs');
 });

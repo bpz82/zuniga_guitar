@@ -5,6 +5,8 @@
 // device time zone and the metronome's quiet-hours note. 2026-11-03: Home
 // and Teach open with their objectives popups and move into their decks;
 // one menu button replaces the tab bar; swiping between Home and Teach.
+// The daily session (2026-12-08): the app opens on it; its player, timers,
+// randomizers, logging and the menu that reaches every other feature.
 // Band members (2026-11-03): invite links, a member's Songs-only app, his
 // own ratings, removal and the confirmed delete, against a fake server that
 // mimics the database's rules (the rules themselves: test/sql/rls.test.sql).
@@ -54,9 +56,9 @@ const closeIfOpen = async (name) => {
   return true;
 };
 /**
- * Past whatever opens over a screen, the way a person would. Home opens on
- * the flashcards (2026-11-27): close them. Goals opens the goal popup (with
- * no goal, the new-goal sheet): close it. A page's objectives popup: Start.
+ * Past whatever opens over a screen, the way a person would. The flashcards
+ * (opened from the menu): close them. Goals opens the goal popup (with no
+ * goal, the new-goal sheet): close it. A page's objectives popup: Start.
  */
 const dismissIntro = async () => {
   for (const name of ['review', 'goal-open', 'goal-new', 'practice-choice']) await closeIfOpen(name);
@@ -68,13 +70,13 @@ const dismissIntro = async () => {
 };
 /** Opens a screen the way a person would: the menu, then its item; then past the page's popup if it opens. */
 const show = async (screen) => {
-  await closeIfOpen('review'); // the flashcards Home opens with cover the menu button
+  await closeIfOpen('review'); // open flashcards cover the menu button
   await page.click('[data-zg="menu"]');
   await page.click(screen === 'settings' ? '[data-zg="menu-settings"]' : `[data-zg="tab-${screen}"]`);
   await until((s) => !document.querySelector(`[data-zg="screen-${s}"]`).hidden, screen);
   await dismissIntro();
 };
-/** After the app (re)opens: ready, then past its opening (the flashcards on Home, a popup elsewhere). */
+/** After the app (re)opens: ready, then past anything open over the screen. */
 const ready = async () => {
   await page.waitForFunction(() => document.querySelector('[data-zg="status"]').textContent.includes('Ready'));
   await dismissIntro();
@@ -104,15 +106,13 @@ try {
   assert.match(await status(), /this device only/);
   const sheets = await page.evaluate(() => [...document.styleSheets].map((x) => [x.href.split('/').pop(), x.cssRules.length > 0]));
   assert.deepEqual(sheets, [['tokens.css', true], ['theme.css', true], ['base.css', true]], 'all three stylesheets load, in order');
-  // Flashcards first (Blake, 2026-11-27): even with no goal yet, the app opens on Home with the flashcards over it.
-  await until(() => document.querySelector('[data-zg="sheet-review"]').open);
-  assert.equal(new URL(page.url()).hash, '#/today');
-  assert.equal(await sheetIsOpen('goal-new'), false, 'no new-goal sheet at launch');
-  assert.equal(await sheetIsOpen('goal-open'), false, 'no goal popup at launch');
-  assert.equal(await sheetIsOpen('objectives'), false);
-  await closeSheet('review');
-  assert.deepEqual(await visibleScreens(), ['screen-today'], 'Home is underneath');
-  step('opening with no goal yet: Home, with the flashcards on top (no goal sheet, no objectives popup)');
+  // Session first (Blake, 2026-12-08): even with no goal yet, the app opens on the daily session, nothing on top.
+  await until(() => !document.querySelector('[data-zg="screen-session"]').hidden);
+  assert.equal(new URL(page.url()).hash, '#/session');
+  assert.deepEqual(await visibleScreens(), ['screen-session']);
+  for (const n of ['review', 'goal-new', 'goal-open', 'objectives']) assert.equal(await sheetIsOpen(n), false, `no ${n} at launch`);
+  assert.ok(await page.isVisible('[data-zg="session-start"]'));
+  step('opening with no goal yet: the daily session (no flashcards, no goal sheet, no objectives popup)');
 
   // Home: the day's deck. Its objectives popup opens again from its button.
   await show('today');
@@ -174,7 +174,7 @@ try {
   assert.equal(await page.evaluate(() => window.zg.replica.library.cards.size), 224, 'plus the metronome\'s Free practice exercise, the 4 level-1 ear skills, the 183 cards of chapters 1 to 4 (the horizon) and the 4 Extras (off)');
   step('the review survives a reload (IndexedDB), still queued to sync');
 
-  // App shell routing. (The reload reopened Home with its flashcards, closed by ready().)
+  // App shell routing. (The reload reopened the app on the daily session.)
   await show('today');
   assert.deepEqual(await visibleScreens(), ['screen-today']);
   await show('songs');
@@ -209,28 +209,29 @@ try {
   await show('cards');
   await page.goto(url); // reopen the app without a hash
   await page.waitForFunction(() => document.querySelector('[data-zg=\"status\"]').textContent.includes('Ready'));
-  assert.equal(new URL(page.url()).hash, '#/today', 'opening the app (even with no goal): Home');
-  assert.equal(await sheetIsOpen('review'), true, 'with the flashcards on top');
+  assert.equal(new URL(page.url()).hash, '#/session', 'opening the app (even with no goal): the daily session');
+  assert.deepEqual(await visibleScreens(), ['screen-session']);
+  assert.equal(await sheetIsOpen('review'), false, 'no flashcards on top');
   assert.equal(await sheetIsOpen('goal-new'), false);
-  await ready();
-  await page.goto('about:blank'); // a fresh open (a hash-only change would not reload)
-  await page.goto(`${url}#/practice`); // an old link to the merged Practice screen: Home, so the same opening
-  await page.waitForFunction(() => document.querySelector('[data-zg=\"status\"]').textContent.includes('Ready'));
-  assert.equal(new URL(page.url()).hash, '#/today');
-  assert.equal(await sheetIsOpen('review'), true, 'an old Practice link: the flashcards too');
-  await ready();
+  for (const old of ['#/today', '#/practice']) {
+    await page.goto('about:blank'); // a fresh open (a hash-only change would not reload)
+    await page.goto(`${url}${old}`); // Home's own hash (the app kept it while it opened on Home), or an old Practice link
+    await page.waitForFunction(() => document.querySelector('[data-zg=\"status\"]').textContent.includes('Ready'));
+    assert.equal(new URL(page.url()).hash, '#/session', `${old}: the daily session`);
+    assert.equal(await sheetIsOpen('review'), false);
+  }
   await page.goto('about:blank');
   await page.goto(`${url}#/cards`);
   await page.waitForFunction(() => document.querySelector('[data-zg=\"status\"]').textContent.includes('Ready'));
   assert.deepEqual(await visibleScreens(), ['screen-cards'], 'a link opens its screen');
   assert.equal(await sheetIsOpen('review'), false, 'no flashcards over another screen\'s link');
   assert.equal(await sheetIsOpen('objectives'), false, 'no popup');
-  step('shell: opening the app (no hash, #/today or an old #/practice link) goes to Home with the flashcards; other links open their screen with nothing on top');
+  step('shell: opening the app (no hash, #/today or an old #/practice link) goes to the daily session; other links open their screen with nothing on top');
 
   // Navigation (2026-11-03): one menu button in the top corner; no tab bar, no side nav, no gear.
   const menuOpen = () => page.evaluate(() => [document.querySelector('[data-zg="menu"]').getAttribute('aria-expanded'), document.querySelector('[data-zg="menu-list"]').hasAttribute('data-open')]);
   const focused = () => page.evaluate(() => document.activeElement?.dataset.zg ?? null);
-  const MENU_HOOKS = ['tab-today', 'tab-teach', 'tab-record', 'tab-songs', 'tab-ear', 'tab-goals', 'tab-cards', 'menu-settings'];
+  const MENU_HOOKS = ['tab-session', 'menu-flashcards', 'tab-today', 'tab-teach', 'tab-record', 'tab-songs', 'tab-ear', 'tab-goals', 'tab-cards', 'menu-metronome', 'menu-settings'];
   const visible = async (hooks) => Promise.all(hooks.map((h) => page.isVisible(`[data-zg="${h}"]`)));
   for (const [w, h] of [[390, 844], [1280, 720]]) {
     await page.setViewportSize({ width: w, height: h });
@@ -239,16 +240,16 @@ try {
     assert.ok(box.y < 60, `${w}px: at the top`);
     const right = await page.evaluate(() => document.querySelector('[data-zg="topbar"]').getBoundingClientRect().right);
     assert.ok(Math.abs(box.x + box.width - right) <= 4, `${w}px: in the corner (${box.x + box.width} vs ${right})`);
-    assert.deepEqual(await visible(MENU_HOOKS), Array(8).fill(false), `${w}px: no tab bar or side nav; every item waits in the closed menu`);
+    assert.deepEqual(await visible(MENU_HOOKS), Array(MENU_HOOKS.length).fill(false), `${w}px: no tab bar or side nav; every item waits in the closed menu`);
     assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('[data-zg="nav"]')).position), 'relative', 'nothing fixed to the screen edge');
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.click('[data-zg="menu"]');
   assert.deepEqual(await menuOpen(), ['true', true]);
-  assert.deepEqual(await visible(MENU_HOOKS), Array(8).fill(true), 'Home, Teach, Record, Songs, Ear training, Goals, Cards, Settings');
-  assert.equal(await focused(), 'tab-today', 'focus moves into the list');
+  assert.deepEqual(await visible(MENU_HOOKS), Array(MENU_HOOKS.length).fill(true), 'Session, Flashcards, Home, Teach, Record, Songs, Ear training, Goals, Cards, Metronome, Settings');
+  assert.equal(await focused(), 'tab-session', 'focus moves into the list');
   const labels = await page.evaluate(() => [...document.querySelectorAll('[data-zg="menu-list"] > a')].map((a) => a.textContent.trim()));
-  assert.deepEqual(labels, ['Home', 'Teach', 'Record', 'Songs', 'Ear training', 'Goals', 'Cards', 'Settings']);
+  assert.deepEqual(labels, ['Session', 'Flashcards', 'Home', 'Teach', 'Record', 'Songs', 'Ear training', 'Goals', 'Cards', 'Metronome', 'Settings']);
   const ys = await Promise.all(MENU_HOOKS.map((h) => page.locator(`[data-zg="${h}"]`).boundingBox().then((b) => [b.y, b.height, b.x + b.width])));
   for (let i = 1; i < ys.length; i++) assert.ok(ys[i][0] > ys[i - 1][0], 'one column, top to bottom');
   assert.ok(ys.every(([, hgt, r]) => hgt >= 44 && r <= 391), 'each item a 44px+ row, inside the screen');
@@ -263,7 +264,7 @@ try {
   await page.click('[data-zg="menu"]');
   assert.deepEqual(await menuOpen(), ['false', false], 'the button toggles');
   await page.click('[data-zg="menu"]');
-  for (let i = 0; i < 9; i++) await page.keyboard.press('Tab');
+  for (let i = 0; i < MENU_HOOKS.length + 1; i++) await page.keyboard.press('Tab');
   assert.deepEqual(await menuOpen(), ['false', false], 'tabbing past the last item closes it');
   await page.click('[data-zg="menu"]');
   await page.click('[data-zg="tab-record"]');
@@ -272,12 +273,12 @@ try {
   assert.ok(await page.isVisible('[data-zg="rec-start"]'));
   await page.goBack();
   await arrive('cards');
-  step('menu: one 44px+ button in the top corner on phone and laptop (no tab bar, no side nav); its list opens Home, Teach, Record, Songs, Ear training, Goals, Cards, Settings and closes on Escape, a tap outside, the button, tabbing away or a choice');
+  step('menu: one 44px+ button in the top corner on phone and laptop (no tab bar, no side nav); its list opens Session, Flashcards, Home, Teach, Record, Songs, Ear training, Goals, Cards, Metronome, Settings and closes on Escape, a tap outside, the button, tabbing away or a choice');
 
   // Layout redesign (2026-11-01): touch targets and bottom sheets, on a phone.
   await page.setViewportSize({ width: 390, height: 844 });
   const small = [];
-  for (const screen of ['today', 'teach', 'record', 'songs', 'ear', 'goals', 'cards', 'settings']) {
+  for (const screen of ['session', 'today', 'teach', 'record', 'songs', 'ear', 'goals', 'cards', 'settings']) {
     await page.evaluate((x) => (location.hash = `#/${x}`), screen);
     await arrive(screen);
     await dismissIntro();
@@ -298,7 +299,7 @@ try {
 
   await page.evaluate(() => (location.hash = '#/goals'));
   await arrive('goals');
-  // Goals with no goal yet (2026-11-27): arriving opens the new-goal sheet (the app itself opens on the flashcards).
+  // Goals with no goal yet (2026-11-27): arriving opens the new-goal sheet (the app itself opens on the session).
   await until(() => document.querySelector('[data-zg="sheet-goal-new"]').open);
   assert.equal(await sheetIsOpen('goal-open'), false, 'no goal popup without a goal');
   assert.equal(await page.evaluate(() => document.querySelector('[data-zg="sheet-goal-new"]').matches(':modal')), true, 'a modal sheet');
@@ -859,8 +860,8 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => (location.hash = '#/today'));
   await arrive('today');
-  await until(() => document.querySelector('[data-zg="sheet-review"]').open);
-  assert.equal(await sheetIsOpen('goal-open'), false, 'Home opens with the flashcards the first time, not the goal popup');
+  assert.equal(await sheetIsOpen('review'), false, 'Home opens with nothing on top (2026-12-08: the flashcards are their own menu entry)');
+  assert.equal(await sheetIsOpen('goal-open'), false, 'nor the goal popup');
   assert.equal(await page.textContent('[data-zg="today-lesson"]'), 'On Teach: Lesson 2 · Frequency, period and pitch (swipe left)');
   await dismissIntro();
   assert.ok(await page.isVisible('[data-zg="pager"]'), 'the page dots show on Home');
@@ -1017,32 +1018,28 @@ try {
   await signin.fill('[data-zg="email"]', 'blake@example.com');
   await signin.click('[data-zg="sign-in"]');
   await signin.waitForFunction(() => document.querySelector('[data-zg="signin-note"]').textContent.startsWith('Check your email'));
-  assert.deepEqual(await signin.evaluate(() => [location.hash, document.querySelector('[data-zg="sheet-review"]').open, document.querySelector('[data-zg="sheet-goal-new"]').open]), ['#/today', true, false], 'on top of the opening (Home with the flashcards, no goal sheet, even with no goal yet)');
+  assert.deepEqual(await signin.evaluate(() => [location.hash, document.querySelector('[data-zg="sheet-review"]').open, document.querySelector('[data-zg="sheet-goal-new"]').open]), ['#/session', false, false], 'on top of the opening (the daily session, no goal sheet, even with no goal yet)');
   await signin.click('[data-zg="signin-later"]');
   await signin.waitForFunction(() => !document.querySelector('[data-zg="sheet-signin"]').open);
-  assert.deepEqual(await signin.evaluate(() => [location.hash, document.querySelector('[data-zg="sheet-review"]').open]), ['#/today', true], 'and the flashcards carry on underneath');
-  step('sign-in: signed out with a connection set up, the popup opens at launch, on top of the flashcards; Not now keeps this device only');
+  assert.deepEqual(await signin.evaluate(() => [location.hash, document.querySelector('[data-zg="screen-session"]').hidden]), ['#/session', false], 'and the session carries on underneath');
+  step('sign-in: signed out with a connection set up, the popup opens at launch, on top of the daily session; Not now keeps this device only');
 
   // The first goal, from Goals in the menu (2026-11-27): the new-goal sheet opens by itself there.
-  await signin.click('[data-zg="close-review"]');
-  await signin.waitForFunction(() => !document.querySelector('[data-zg="sheet-review"]').open);
   await signin.click('[data-zg="menu"]');
   await signin.click('[data-zg="tab-goals"]');
   await signin.waitForFunction(() => location.hash === '#/goals' && document.querySelector('[data-zg="sheet-goal-new"]').open);
   assert.equal(await signin.evaluate(() => document.querySelector('[data-zg="sheet-goal-open"]').open), false, 'no goal popup without a goal');
   await signin.fill('[data-zg="goal-what"]', 'Open mic');
-  await signin.fill('[data-zg="goal-deadline"]', '2026-12-01');
+  await signin.fill('[data-zg="goal-deadline"]', '2027-12-01');
   await signin.fill('[data-zg="goal-tasks"]', '10 min on the opener');
   await signin.click('[data-zg="goal-save"]');
   await signin.waitForFunction(() => location.hash === '#/goals' && !document.querySelector('[data-zg="sheet-goal-new"]').open && document.querySelectorAll('[data-zg="goals-list"] [data-zg="goal"]').length === 1);
-  // Opening again with a goal: still the flashcards (sign-in on top while signed out), not the goal popup.
+  // Opening again with a goal: still the daily session (sign-in on top while signed out), not the goal popup.
   await signin.goto(url);
   await signin.waitForFunction(() => document.querySelector('[data-zg="status"]').textContent.includes('Ready'));
-  assert.deepEqual(await signin.evaluate(() => [location.hash, document.querySelector('[data-zg="sheet-review"]').open, document.querySelector('[data-zg="sheet-goal-open"]').open, document.querySelector('[data-zg="sheet-signin"]').open]), ['#/today', true, false, true], 'Home\'s flashcards, with sign-in on top while signed out; no goal popup');
+  assert.deepEqual(await signin.evaluate(() => [location.hash, document.querySelector('[data-zg="sheet-review"]').open, document.querySelector('[data-zg="sheet-goal-open"]').open, document.querySelector('[data-zg="sheet-signin"]').open]), ['#/session', false, false, true], 'the daily session, with sign-in on top while signed out; no goal popup');
   await signin.click('[data-zg="signin-later"]');
   await signin.waitForFunction(() => !document.querySelector('[data-zg="sheet-signin"]').open);
-  await signin.click('[data-zg="close-review"]');
-  await signin.waitForFunction(() => !document.querySelector('[data-zg="sheet-review"]').open);
   // Goals with a live goal: the goal popup; Let's practise gives way to the choice.
   await signin.click('[data-zg="menu"]');
   await signin.click('[data-zg="tab-goals"]');
@@ -1053,7 +1050,7 @@ try {
   await signin.waitForFunction(() => !document.querySelector('[data-zg="sheet-goal-open"]').open && document.querySelector('[data-zg="sheet-practice-choice"]').open);
   await signin.click('[data-zg="close-practice-choice"]');
   await signin.waitForFunction(() => !document.querySelector('[data-zg="sheet-practice-choice"]').open);
-  step('first goal: saved from Goals (its new-goal sheet); opening the app again still shows the flashcards; Goals then shows the goal popup, and Let\'s practise the choice');
+  step('first goal: saved from Goals (its new-goal sheet); opening the app again still shows the daily session; Goals then shows the goal popup, and Let\'s practise the choice');
 
   // Signed in: no popup; a tab added here is backed up to the user's own folder on sync.
   await signin.evaluate(() => localStorage.setItem('fake-session', '1'));
@@ -1238,9 +1235,8 @@ try {
   const blake = await device(OWNER);
   await blake.p.goto(url);
   await blake.p.waitForFunction(() => /Synced/.test(document.querySelector('[data-zg="status"]').textContent));
-  // The app opens on the flashcards (2026-11-27): close them.
-  await blake.p.waitForFunction(() => document.querySelector('[data-zg="sheet-review"]').open);
-  await blake.p.click('[data-zg="close-review"]');
+  // The app opens on the daily session (2026-12-08), nothing on top.
+  await blake.p.waitForFunction(() => !document.querySelector('[data-zg="screen-session"]').hidden && !document.querySelector('[data-zg="sheet-review"]').open);
   await go(blake.p, 'songs');
   for (const [n, title] of ['Blackbird', 'Wonderwall'].entries()) {
     await blake.p.fill('[data-zg="songs-new"]', title);
@@ -1310,7 +1306,7 @@ try {
   const menuShown = await mike.p.$$eval('[data-zg="menu-list"] > a', (as) => as.filter((a) => !a.hidden).map((a) => a.dataset.zg));
   assert.deepEqual(menuShown, ['tab-songs', 'menu-settings']);
   await mike.p.keyboard.press('Escape');
-  for (const s of ['today', 'teach', 'record', 'ear', 'goals', 'cards']) {
+  for (const s of ['session', 'today', 'teach', 'record', 'ear', 'goals', 'cards']) {
     await mike.p.evaluate((x) => (location.hash = `#/${x}`), s);
     await mike.p.waitForFunction(() => location.hash === '#/songs');
     assert.deepEqual(await mike.p.evaluate(() => [...document.querySelectorAll('[data-zg^="screen-"]')].filter((e) => !e.hidden).map((e) => e.dataset.zg)), ['screen-songs'], `#/${s} leads back to Songs`);
@@ -1407,7 +1403,7 @@ try {
   await sam.p.fill('[data-zg="code"]', '123456');
   await sam.p.click('[data-zg="verify"]');
   await sam.p.waitForFunction(() => /Synced/.test(document.querySelector('[data-zg="status"]').textContent));
-  assert.equal(await sam.p.evaluate(() => window.zg.shell.current()), 'today', 'an owner app: Home (flashcards first, even with no goal yet)');
+  assert.equal(await sam.p.evaluate(() => window.zg.shell.current()), 'session', 'an owner app: the daily session first, even with no goal yet');
   assert.equal(server.members.has(NEWBIE), false, 'a sign-up without a link stays an owner');
   assert.deepEqual(await sam.p.evaluate(() => [document.querySelector('[data-zg="sheet-install"]').open, document.querySelector('[data-zg="install-open"]').hidden]), [false, true], 'owners: no phone popup, as before');
   // Blake opening an invite link on his own, signed-in phone: nothing joins, nothing is kept.
@@ -1427,9 +1423,8 @@ try {
   await nyPage.goto(url);
   await nyPage.waitForFunction(() => document.querySelector('[data-zg="status"]').textContent.includes("Using this device's time zone (America/New_York)"));
   assert.equal(await nyPage.evaluate(() => window.zg.replica.library.settings.dayStart.timeZone), 'America/New_York');
-  // Past the flashcards the app opens on (2026-11-27), to Home's deck.
-  await nyPage.waitForFunction(() => document.querySelector('[data-zg="sheet-review"]').open);
-  await nyPage.click('[data-zg="close-review"]');
+  // From the daily session the app opens on (2026-12-08) to Home's deck.
+  await nyPage.waitForFunction(() => !document.querySelector('[data-zg="screen-session"]').hidden);
   await nyPage.evaluate(() => (location.hash = '#/today'));
   await nyPage.waitForFunction(() => !document.querySelector('[data-zg="screen-today"]').hidden && !document.querySelector('dialog[open]'));
   await nyPage.click('[data-zg="mx-start"]');
@@ -1509,11 +1504,10 @@ try {
     };
     await p.goto(url);
     await p.waitForFunction(() => document.querySelector('[data-zg="status"]').textContent.includes('Ready'));
-    // Songs first (the sequence plays them as cards), then the first goal. The app opens on the flashcards (2026-11-27): close them.
-    await wait(() => document.querySelector('[data-zg="sheet-review"]').open);
+    // Songs first (the sequence plays them as cards), then the first goal. The app opens on the daily session (2026-12-08).
+    await wait(() => !document.querySelector('[data-zg="screen-session"]').hidden);
     assert.equal(await open('goal-new'), false, 'no new-goal sheet at launch');
-    await p.click('[data-zg="close-review"]');
-    await wait(() => !document.querySelector('[data-zg="sheet-review"]').open);
+    assert.equal(await open('review'), false, 'no flashcards at launch');
     await p.evaluate(() => (location.hash = '#/songs'));
     await wait(() => !document.querySelector('[data-zg="screen-songs"]').hidden);
     let n = 0;
@@ -1545,12 +1539,12 @@ try {
     await p.click('[data-zg="goal-save"]');
     await wait(() => !document.querySelector('[data-zg="sheet-goal-new"]').open && document.querySelectorAll('[data-zg="goals-list"] [data-zg="goal"]').length === 1);
 
-    // 1. Opening the app with a goal: still the flashcards, no goal popup. Goals shows the goal, with a way to edit it.
-    await p.evaluate(() => history.replaceState(null, '', '#/today')); // reopen on Home (the app's own opening)
+    // 1. Opening the app with a goal: still the daily session, no goal popup. Goals shows the goal, with a way to edit it.
+    await p.evaluate(() => history.replaceState(null, '', '#/today')); // Home's hash: the app opening, as the old launch left it
     await reload();
-    await wait(() => location.hash === '#/today' && document.querySelector('[data-zg="sheet-review"]').open);
+    await wait(() => location.hash === '#/session' && !document.querySelector('[data-zg="screen-session"]').hidden);
     assert.equal(await open('goal-open'), false, 'no goal popup at launch, goal or not');
-    await p.click('[data-zg="close-review"]');
+    assert.equal(await open('review'), false);
     await p.evaluate(() => (location.hash = '#/goals'));
     await wait(() => location.hash === '#/goals' && document.querySelector('[data-zg="sheet-goal-open"]').open);
     assert.equal(await text('goal-open-what'), 'Open mic');
@@ -1614,10 +1608,11 @@ try {
     await p.click('[data-zg="practice-start"]');
     await wait(() => window.__wake.at(-1) === 'request:screen');
     await p.clock.runFor(30_000);
-    // The run started from Goals' popup; reopen the app on Home (its URL, without leaving the run).
+    // The run started from Goals' popup; reopen the app (the daily session), then Home.
     await p.evaluate(() => history.replaceState(null, '', '#/today'));
     await reload();
-    // A run in progress: Home skips the flashcards and goes straight to "Back to practice" (Fable review item 8).
+    await p.evaluate(() => (location.hash = '#/today'));
+    // A run in progress: Home puts "Back to practice" in front (Fable review item 8).
     await p.waitForSelector('[data-zg="practice-resume"]', { state: 'visible' });
     assert.equal(await open('goal-open'), false, 'no goal popup over a run in progress');
     assert.equal(await open('review'), false, 'no flashcards over a run in progress');
@@ -1747,6 +1742,12 @@ try {
       delete r.__record;
     });
     await reload();
+    // The app reopens on the daily session (2026-12-08); the run in progress is one menu tap away, on Home ("Back to practice").
+    await wait(() => !document.querySelector('[data-zg="screen-session"]').hidden);
+    assert.equal(await p.isVisible('[data-zg="practice-resume"]'), false, 'not in front of the session');
+    await p.click('[data-zg="menu"]');
+    await p.click('[data-zg="tab-today"]');
+    await wait(() => !document.querySelector('[data-zg="screen-today"]').hidden);
     await p.waitForSelector('[data-zg="practice-resume"]', { state: 'visible' });
     await p.click('[data-zg="practice-resume"]');
     await wait(() => document.querySelector('[data-zg="sheet-practice"]').open);
@@ -1918,10 +1919,9 @@ try {
     await p.clock.setSystemTime(new Date('2026-12-08T18:00:00Z'));
     await p.evaluate(() => history.replaceState(null, '', '#/today')); // the improv step left the page on Record
     await reload();
-    // The app opens on the flashcards (2026-11-27), not the goal popup: the check-in is on Goals.
-    await wait(() => document.querySelector('[data-zg="sheet-review"]').open);
+    // The app opens on the daily session (2026-12-08), not the goal popup: the check-in is on Goals.
+    await wait(() => !document.querySelector('[data-zg="screen-session"]').hidden);
     assert.equal(await open('goal-open'), false, 'no goal popup at launch, even with a check-in due');
-    await p.click('[data-zg="close-review"]');
     await p.click('[data-zg="menu"]');
     await p.click('[data-zg="tab-goals"]');
     await wait(() => location.hash === '#/goals' && document.querySelector('[data-zg="sheet-goal-open"]').open);
@@ -1937,6 +1937,284 @@ try {
     assert.equal(await p.evaluate(() => [...window.zg.replica.library.goals.values()][0].dailyMinutes), minutesADay + 5, 'adjusted; the check-in is done');
     await ctx.close();
     step('goal-led practice: goal popup (editable, check-ins), the choice, timers gating every required step (wake lock, chime, tools start them), randomizers, songs (leech, failed rating, step count), end early, the goal going away, Due today, Do more, Read in Chapter');
+  }
+
+  // ------------------------------------------------ the daily session (Blake Zuniga, 2026-12-08)
+  // A fresh phone: the app opens on the session; one tap starts it; each block is a full-screen colour with the
+  // timer at the bottom; blocks advance by themselves on the clock; every module re-rolls; nothing scrolls.
+  {
+    const ctx = await browser.newContext({ timezoneId: 'UTC', viewport: { width: 390, height: 844 }, permissions: ['microphone'] });
+    const p = await ctx.newPage();
+    p.on('pageerror', (e) => errors.push(e.message));
+    await p.clock.install({ time: new Date('2026-12-08T18:00:00Z') });
+    const wait = async (fn, arg) => {
+      for (let i = 0; i < 300; i++) {
+        if (await p.evaluate(fn, arg)) return;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      throw new Error(`timed out waiting for ${fn}`);
+    };
+    const text = (z) => p.textContent(`[data-zg="${z}"]`);
+    const attr = (z, a) => p.getAttribute(`[data-zg="${z}"]`, a);
+    const run = () => p.evaluate(() => window.zg.session.current());
+    const played = () => p.evaluate(() => window.zg.replica.library.activity.filter((e) => e.type === 'played').map((e) => e.minutes));
+    const view = () => p.evaluate(() => ['session-home', 'session-player', 'session-done'].filter((h) => !document.querySelector(`[data-zg="${h}"]`).hidden));
+    /** No document scroll at 390x844, and the view on show fits the screen. */
+    const fits = async (label) => {
+      // The screen's own entrance animation (6px slide) can be mid-flight after a media-query change; measure when it has settled.
+      await p.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => null))));
+      const m = await p.evaluate(() => {
+        const views = ['session-home', 'session-player', 'session-done'].map((h) => document.querySelector(`[data-zg="${h}"]`)).filter((v) => !v.hidden);
+        window.scrollBy(0, 500);
+        return { doc: document.documentElement.scrollHeight, body: document.body.scrollHeight, inner: innerHeight, scrollY: window.scrollY, views: views.map((v) => [v.scrollHeight, v.clientHeight, v.getBoundingClientRect().bottom]) };
+      });
+      assert.equal(m.inner, 844);
+      assert.ok(m.doc <= m.inner && m.body <= m.inner, `${label}: the page does not scroll (${m.doc}, ${m.body} > ${m.inner})`);
+      assert.equal(m.scrollY, 0, `${label}: scrolling does nothing`);
+      assert.equal(m.views.length, 1);
+      for (const [sh, ch, bottom] of m.views) {
+        assert.ok(sh <= ch + 1, `${label}: everything fits on the screen (${sh} > ${ch})`);
+        assert.ok(bottom <= m.inner + 1, `${label}: nothing below the screen`);
+      }
+    };
+    /** The timer sits in the bottom part of the screen, fully on it. */
+    const timerLow = async (label) => {
+      const r = await p.evaluate(() => {
+        const b = document.querySelector('[data-zg="session-timer"]').getBoundingClientRect();
+        return { top: b.top, bottom: b.bottom, h: innerHeight };
+      });
+      assert.ok(r.top > 0.6 * r.h && r.bottom <= r.h, `${label}: the timer is at the bottom (${Math.round(r.top)} to ${Math.round(r.bottom)} of ${r.h})`);
+    };
+    /** Every visible control on the session screen (and the menu button) is at least 44 by 44. */
+    const small = () =>
+      p.evaluate(() => {
+        const root = document.querySelector('[data-zg="screen-session"]');
+        return [...root.querySelectorAll('button, a, input, select, textarea, summary'), document.querySelector('[data-zg="menu"]')]
+          .filter((el) => el.getClientRects().length > 0)
+          .map((el) => [el.dataset.zg ?? el.tagName.toLowerCase(), el.getBoundingClientRect()])
+          .filter(([, b]) => b.height < 44 || b.width < 44)
+          .map(([z, b]) => `${z} ${Math.round(b.width)}x${Math.round(b.height)}`);
+      });
+
+    // 1. Opening the app: the session, what to do now, today's three blocks, one big Start across the bottom half.
+    await p.goto(url);
+    await p.waitForFunction(() => document.querySelector('[data-zg="status"]').textContent.includes('Ready'));
+    assert.equal(new URL(p.url()).hash, '#/session');
+    assert.deepEqual(await view(), ['session-home']);
+    assert.equal(await p.evaluate(() => [...document.querySelectorAll('dialog')].some((d) => d.open)), false, 'nothing on top');
+    assert.equal(await text('session-now-title'), 'Metronome · 25 min');
+    assert.equal(await attr('session-now', 'data-module'), 'metronome');
+    assert.match(await text('session-now-detail'), /^5 × 5:00 · first: .+ in .+ · (Steady click|Tempo ramp|Gap click|Ladder rep)$/);
+    assert.deepEqual(await p.$$eval('[data-zg="session-plan-item"]', (li) => li.map((x) => [x.dataset.module, x.textContent])), [['metronome', 'Metronome · 25 min'], ['ear', 'Ear training · 10 min'], ['songwriting', 'Songwriting · 10 min']]);
+    const startBox = await p.locator('[data-zg="session-start"]').boundingBox();
+    assert.ok(startBox.height >= 0.4 * 844 && startBox.y + startBox.height >= 0.93 * 844 && startBox.y >= 0.3 * 844, `Start fills the bottom half (${Math.round(startBox.y)} + ${Math.round(startBox.height)})`);
+    const menuBox = await p.locator('[data-zg="menu"]').boundingBox();
+    assert.ok(menuBox.y >= 0 && menuBox.y < 70 && menuBox.x + menuBox.width >= 390 - 24, 'the menu button stays small, top right');
+    assert.equal(await p.isVisible('[data-zg="status"]'), false, 'no status line over the session');
+    await fits('opening screen');
+    assert.deepEqual(await small(), []);
+    step('session: the app opens on the daily session (what to do now, today\'s three blocks, one big Start across the bottom half); nothing scrolls at 390x844');
+
+    // 2. One tap starts it: the first metronome block, full screen, timer at the bottom.
+    await p.click('[data-zg="session-start"]');
+    await wait(() => !document.querySelector('[data-zg="session-player"]').hidden);
+    assert.equal((await run()).started, true);
+    assert.equal((await run()).index, 0);
+    assert.equal(await attr('session-player', 'data-module'), 'metronome');
+    assert.equal(await text('session-kind'), 'Metronome · 1 of 5');
+    assert.match(await text('session-timer'), /^(5:00|4:59)$/);
+    assert.equal(await attr('session-timer', 'data-state'), 'running');
+    assert.match(await text('session-next'), /^Up next · Metronome · .+ in .+ · 5:00$/);
+    assert.match(await text('session-detail'), /^(Steady click|Tempo ramp|Gap click|Ladder rep) · 80 BPM$/);
+    assert.match(await text('session-note'), /No clean rep yet/);
+    await fits('metronome block');
+    await timerLow('metronome block');
+    assert.deepEqual(await small(), []);
+    step('session: one tap on Start begins the first metronome block (full-screen colour, what to do now, up next, the timer at the bottom)');
+
+    // 3. The metronome block: re-roll (never the same draw twice), the click from the card, pause stops it.
+    for (let i = 0; i < 3; i++) {
+      const before = (await run()).draws['metronome-1'];
+      await p.click('[data-zg="session-reroll"]');
+      await wait((t) => window.zg.session.current().draws['metronome-1'].text !== t, before.text);
+      const after = (await run()).draws['metronome-1'];
+      assert.notEqual(after.suggestion.text, before.suggestion.text, 'a new workout or key');
+      assert.notEqual(after.mode, before.mode, 'a new click mode');
+      assert.equal(await text('session-title'), after.suggestion.text);
+    }
+    await p.click('[data-zg="session-clean"]');
+    await wait(() => /Start the click/.test(document.querySelector('[data-zg="session-note"]').textContent));
+    assert.equal(await p.evaluate(() => [...window.zg.replica.library.cards.keys()].some((k) => k.startsWith('mx-session-'))), false, 'nothing logged without a rep');
+    await p.click('[data-zg="session-click"]');
+    await wait(() => document.querySelector('[data-zg="session-click"]').getAttribute('aria-pressed') === 'true');
+    assert.equal(await text('session-click'), 'Stop click');
+    await p.click('[data-zg="session-pause"]');
+    await wait(() => document.querySelector('[data-zg="session-click"]').getAttribute('aria-pressed') === 'false');
+    assert.equal((await run()).runningSince, null, 'paused');
+    assert.equal(await attr('session-timer', 'data-state'), 'paused');
+    assert.equal(await text('session-pause'), 'Resume');
+    await p.click('[data-zg="session-pause"]');
+    await wait(() => window.zg.session.current().runningSince !== null);
+    step('session: the metronome block re-rolls (workout, key and click mode, never the same twice); the click starts with one tap and stops with pause');
+
+    // 4. Auto-advance on the clock: block after block, the colour changes by itself, each block logged as played time.
+    const blank = await p.evaluate(() => getComputedStyle(document.querySelector('[data-zg="session-player"]')).transitionProperty);
+    assert.match(blank, /background-color/, 'the colour change is a transition');
+    await p.clock.runFor(5 * 60_000);
+    await wait(() => window.zg.session.current().index === 1);
+    assert.equal(await text('session-kind'), 'Metronome · 2 of 5');
+    await wait(() => window.zg.replica.library.activity.filter((e) => e.type === 'played').length === 1);
+    assert.deepEqual(await played(), [5], 'the first block is in the log as 5 minutes played');
+    await p.clock.runFor(20 * 60_000);
+    await wait(() => window.zg.session.current().index === 5);
+    assert.equal(await attr('session-player', 'data-module'), 'ear', 'the ear block: its own colour');
+    await wait(() => window.zg.replica.library.activity.filter((e) => e.type === 'played').length === 5);
+    assert.deepEqual(await played(), [5, 5, 5, 5, 5]);
+    await p.emulateMedia({ reducedMotion: 'reduce' });
+    assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('[data-zg="session-player"]')).transitionDuration), '0s', 'no colour fade under reduced motion');
+    await p.emulateMedia({ reducedMotion: 'no-preference' });
+    step('session: blocks advance by themselves when their time is up (page clock), the colour changes, and each block is logged as played minutes');
+
+    // 5. Ear training: its randomizer and the Beato alternative, re-roll, and the full Ear training screen a tap away.
+    assert.equal(await text('session-kind'), 'Ear training');
+    assert.match(await text('session-title'), /^(Acoustic|Electric) \+ (vinyl|digital)$/);
+    assert.match(await text('session-note'), /Beato/);
+    assert.ok(await p.isVisible('[data-zg="session-tool"]'));
+    assert.ok(await p.isHidden('[data-zg="session-click"]'));
+    await fits('ear block');
+    await timerLow('ear block');
+    assert.deepEqual(await small(), []);
+    for (let i = 0; i < 3; i++) {
+      const before = (await run()).draws.ear.text;
+      await p.click('[data-zg="session-reroll"]');
+      await wait((t) => window.zg.session.current().draws.ear.text !== t, before);
+      assert.equal(await text('session-title'), (await run()).draws.ear.text);
+    }
+    await p.click('[data-zg="session-tool"]');
+    await wait(() => location.hash === '#/ear' && !document.querySelector('[data-zg="screen-ear"]').hidden);
+    assert.ok(await p.isVisible('[data-zg="ear-play"]'));
+    await p.click('[data-zg="menu"]');
+    await p.click('[data-zg="tab-session"]');
+    await wait(() => location.hash === '#/session' && !document.querySelector('[data-zg="session-player"]').hidden);
+    assert.equal(await text('session-kind'), 'Ear training', 'back where it was, the clock still running');
+    step('session: ear training draws acoustic/electric + vinyl/digital with the Beato alternative, re-rolls, and opens the full Ear training screen');
+
+    // 6. Songwriting: one of the 20 prompts, re-roll, and a take recorded with the existing recorder.
+    await p.clock.runFor(10 * 60_000);
+    await wait(() => window.zg.session.current().index === 6);
+    assert.equal(await attr('session-player', 'data-module'), 'songwriting');
+    for (let i = 0; i < 3; i++) {
+      const before = (await run()).draws.songwriting.prompt.id;
+      await p.click('[data-zg="session-reroll"]');
+      await wait((id) => window.zg.session.current().draws.songwriting.prompt.id !== id, before);
+    }
+    const prompt = (await run()).draws.songwriting.prompt.text;
+    assert.equal(await text('session-title'), prompt);
+    assert.equal(await attr('session-title', 'data-long'), '', 'a long prompt is set smaller');
+    await fits('songwriting block');
+    await timerLow('songwriting block');
+    assert.deepEqual(await small(), []);
+    await p.click('[data-zg="session-record"]');
+    await wait(() => document.querySelector('[data-zg="session-record"]').getAttribute('aria-pressed') === 'true');
+    await p.waitForTimeout(1500);
+    await p.click('[data-zg="session-record"]');
+    await wait((t) => [...window.zg.replica.library.items.values()].some((i) => i.module === 'recorder' && i.fields.prompt === t), prompt);
+    const take = await p.evaluate((t) => [...window.zg.replica.library.items.values()].find((i) => i.module === 'recorder' && i.fields.prompt === t).fields, prompt);
+    assert.equal(take.kind, 'take');
+    assert.equal(take.index, 1);
+    assert.equal(take.of, 1);
+    assert.match(take.runId, /^run-/);
+    step('session: songwriting draws one of the 20 prompts, re-rolls (never the last one), and records a take with the existing recorder, saved with its prompt');
+
+    // 7. A reload keeps the session where it was: the same block, the same clock.
+    const before = await run();
+    await p.reload();
+    await p.waitForFunction(() => document.querySelector('[data-zg="status"]').textContent.includes('Ready'));
+    assert.equal(new URL(p.url()).hash, '#/session');
+    await wait(() => !document.querySelector('[data-zg="session-player"]').hidden);
+    const after = await run();
+    assert.equal(after.index, 6);
+    assert.equal(after.runningSince, before.runningSince, 'the clock kept counting from when the block started');
+    assert.equal(after.draws.songwriting.prompt.id, before.draws.songwriting.prompt.id, 'the same prompt');
+    step('session: a reload keeps the block, its draw and its clock (wall-clock timers)');
+
+    // 8. The end: Session done, minutes played, streak; then a way back.
+    await p.clock.runFor(11 * 60_000);
+    await wait(() => !document.querySelector('[data-zg="session-done"]').hidden);
+    await wait(() => window.zg.replica.library.activity.filter((e) => e.type === 'played').reduce((n, e) => n + e.minutes, 0) === 45);
+    assert.deepEqual(await played(), [5, 5, 5, 5, 5, 10, 10]);
+    assert.equal(await text('session-minutes'), '45 minutes played');
+    assert.equal(await text('session-streak'), '1-day streak');
+    await fits('session done');
+    assert.deepEqual(await small(), []);
+    await p.click('[data-zg="session-again"]');
+    await wait(() => !document.querySelector('[data-zg="session-home"]').hidden);
+    assert.equal(await text('session-day'), 'Session 2 today · 45 min');
+    step('session: the end says Session done, 45 minutes played and the streak, and goes back to the start');
+
+    // 9. Settings: minutes per module and the number of metronome blocks.
+    await p.click('[data-zg="menu"]');
+    await p.click('[data-zg="menu-settings"]');
+    await wait(() => !document.querySelector('[data-zg="screen-settings"]').hidden);
+    assert.equal(await p.inputValue('[data-zg="session-set-metronome"]'), '25');
+    assert.equal(await p.inputValue('[data-zg="session-set-blocks"]'), '5');
+    await p.fill('[data-zg="session-set-metronome"]', '20');
+    await p.fill('[data-zg="session-set-blocks"]', '4');
+    await p.click('[data-zg="session-set-save"]');
+    await wait(() => JSON.parse(localStorage.getItem('zg-session-config-local') ?? 'null')?.metronome === 20);
+    assert.match(await text('session-set-note'), /^Saved/);
+    await p.fill('[data-zg="session-set-blocks"]', '0');
+    await p.click('[data-zg="session-set-save"]');
+    await wait(() => /^Not saved/.test(document.querySelector('[data-zg="session-set-note"]').textContent));
+    assert.equal(await p.evaluate(() => JSON.parse(localStorage.getItem('zg-session-config-local')).metronomeBlocks), 4, 'a bad value changes nothing');
+    assert.equal(await p.evaluate(() => window.zg.replica.library.settings.dailySession), undefined, 'the settings event carries no session field (older app versions read it unchanged)');
+    await p.click('[data-zg="menu"]');
+    await p.click('[data-zg="tab-session"]');
+    await wait(() => !document.querySelector('[data-zg="session-home"]').hidden);
+    assert.equal(await text('session-now-title'), 'Metronome · 20 min');
+    assert.equal((await run()).plan.filter((b) => b.module === 'metronome').length, 4);
+    step('session: Settings changes the minutes per module and the metronome blocks; the next session follows them');
+
+    // 10. The menu reaches every feature (nothing removed, nothing hidden away).
+    const via = async (hook, check, arg) => {
+      await p.click('[data-zg="menu"]');
+      await p.click(`[data-zg="${hook}"]`);
+      await wait(check, arg);
+    };
+    const closeSheetP = async (name) => {
+      await p.click(`[data-zg="close-${name}"]`);
+      await wait((n) => !document.querySelector(`[data-zg="sheet-${n}"]`).open, name);
+    };
+    await via('menu-flashcards', () => location.hash === '#/today' && document.querySelector('[data-zg="sheet-review"]').open);
+    assert.equal(await attr('review-mode-due', 'aria-pressed'), 'true', 'Flashcards: Due today');
+    assert.ok(await p.isVisible('[data-zg="review-mode-more"]'), 'and Do more');
+    await closeSheetP('review');
+    await via('tab-today', () => !document.querySelector('[data-zg="screen-today"]').hidden);
+    for (const h of ['home', 'today-objectives', 'now', 'plan', 'played', 'mx-start']) assert.ok(await p.isVisible(`[data-zg="${h}"]`), `Home: ${h}`);
+    await via('tab-teach', () => !document.querySelector('[data-zg="screen-teach"]').hidden && document.querySelector('[data-zg="sheet-teach-objectives"]').open);
+    await closeSheetP('teach-objectives');
+    await via('tab-record', () => !document.querySelector('[data-zg="screen-record"]').hidden);
+    for (const h of ['rec-start', 'improv-start', 'open-improv']) assert.ok(await p.isVisible(`[data-zg="${h}"]`), `Record: ${h}`);
+    assert.ok((await p.locator('[data-zg="take"]').count()) >= 1, 'the session\'s take is with the takes');
+    await via('tab-songs', () => !document.querySelector('[data-zg="screen-songs"]').hidden);
+    for (const h of ['songs-add', 'open-songs-paste']) assert.ok(await p.isVisible(`[data-zg="${h}"]`), `Songs: ${h}`);
+    await via('tab-ear', () => !document.querySelector('[data-zg="screen-ear"]').hidden);
+    assert.ok(await p.isVisible('[data-zg="ear-play"]'));
+    await via('tab-goals', () => !document.querySelector('[data-zg="screen-goals"]').hidden && document.querySelector('[data-zg="sheet-goal-new"]').open);
+    await closeSheetP('goal-new');
+    assert.ok(await p.isVisible('[data-zg="open-goal-new"]'));
+    await via('tab-cards', () => !document.querySelector('[data-zg="screen-cards"]').hidden);
+    assert.ok(await p.isVisible('[data-zg="theory-lessons"]'));
+    await via('menu-metronome', () => {
+      const r = document.querySelector('[data-zg="metronome"]').getBoundingClientRect();
+      return location.hash === '#/today' && r.top < innerHeight && r.bottom > 0;
+    });
+    for (const h of ['mx-start', 'open-mx-settings', 'mx-exercise']) assert.ok(await p.isVisible(`[data-zg="${h}"]`), `Metronome: ${h}`);
+    await via('menu-settings', () => !document.querySelector('[data-zg="screen-settings"]').hidden);
+    for (const h of ['session-settings', 'band', 'notify-all', 'export']) assert.ok(await p.isVisible(`[data-zg="${h}"]`), `Settings: ${h}`);
+    await via('tab-session', () => !document.querySelector('[data-zg="screen-session"]').hidden);
+    await ctx.close();
+    step('menu: Session, Flashcards, Home, Teach, Record, Songs, Ear training, Goals, Cards, Metronome and Settings are each one tap away');
   }
 
   assert.deepEqual(errors, []);

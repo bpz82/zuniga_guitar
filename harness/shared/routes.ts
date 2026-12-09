@@ -11,13 +11,26 @@
  * Teach (Blake, 2026-11-03): the curriculum's daily page, beside Home. Swipe
  * between the two (PAGES, left to right) or use the page dots.
  */
-export const TABS = ['today', 'teach', 'songs', 'ear', 'record', 'goals', 'cards'] as const;
+export const TABS = ['session', 'today', 'teach', 'songs', 'ear', 'record', 'goals', 'cards'] as const;
 export type Tab = (typeof TABS)[number];
 /** Every screen: the tabs, plus Settings behind the gear. */
 export const SCREENS = [...TABS, 'settings'] as const;
 export type Screen = (typeof SCREENS)[number];
 
-export const DEFAULT_SCREEN: Screen = 'today';
+/**
+ * Session first (Blake Zuniga, 2026-12-08): opening the app shows the daily
+ * session (45 minutes of guitar: metronome, ear training, songwriting), so the
+ * first screen says exactly what to do now. Home ("today") is one tap away in
+ * the menu. (Superseded: Home with the flashcards on top, 2026-11-27.)
+ */
+export const DEFAULT_SCREEN: Screen = 'session';
+
+/**
+ * Links that open the app rather than a screen chosen on purpose: Home's own
+ * hash (the app kept it in the URL when it opened on Home, so a phone's saved
+ * app restores it) and nothing else. At launch they show the role's home.
+ */
+export const LAUNCH_HASHES: readonly string[] = ['#/today', '#/today/'];
 
 export const hashOf = (screen: Screen) => `#/${screen}`;
 
@@ -45,7 +58,7 @@ export function screensFor(role: Role): readonly Screen[] {
   return role === 'member' ? MEMBER_SCREENS : SCREENS;
 }
 
-/** Where a role's app opens: Home for an owner, Songs for a band member. */
+/** Where a role's app opens: the daily session for an owner, Songs for a band member. */
 export function homeFor(role: Role): Screen {
   return role === 'member' ? 'songs' : DEFAULT_SCREEN;
 }
@@ -63,6 +76,8 @@ export function screenFor(hash: string, role: Role): Screen | null {
  * a history entry).
  */
 export function startScreen(hash: string, role: Role = 'owner'): { screen: Screen; replace: boolean } {
+  // Home's hash at launch is the app opening, not a choice: the session (2026-12-08).
+  if (role === 'owner' && LAUNCH_HASHES.includes(hash)) return { screen: homeFor(role), replace: true };
   const fromHash = screenFor(hash, role);
   if (fromHash) return { screen: fromHash, replace: false };
   return { screen: homeFor(role), replace: true };
@@ -76,9 +91,10 @@ export function startScreen(hash: string, role: Role = 'owner'): { screen: Scree
  * Record, Songs, Ear training, Goals, Cards, Settings. (Superseded: the
  * five-slot bar and its More sheet, 2026-11-01.)
  */
-export const MENU = ['today', 'teach', 'record', 'songs', 'ear', 'goals', 'cards', 'settings'] as const;
+export const MENU = ['session', 'today', 'teach', 'record', 'songs', 'ear', 'goals', 'cards', 'settings'] as const;
 /** The menu's label for each screen. */
 export const MENU_LABEL: Readonly<Record<Screen, string>> = {
+  session: 'Session',
   today: 'Home',
   teach: 'Teach',
   record: 'Record',
@@ -88,6 +104,20 @@ export const MENU_LABEL: Readonly<Record<Screen, string>> = {
   cards: 'Cards',
   settings: 'Settings',
 };
+
+/**
+ * Menu entries that are not screens of their own (2026-12-08): they open a
+ * part of Home. Flashcards (the theory review: Due today, Do more, Read in
+ * Chapter; the launch screen from 2026-11-27 until the session) and the full
+ * Metronome (its settings and exercises). Hooks `menu-<name>`. In the list:
+ * Session, Flashcards, Home, Teach, Record, Songs, Ear training, Goals, Cards,
+ * Metronome, Settings.
+ */
+export const MENU_ACTIONS = ['flashcards', 'metronome'] as const;
+export type MenuAction = (typeof MENU_ACTIONS)[number];
+export const MENU_ACTION_LABEL: Readonly<Record<MenuAction, string>> = { flashcards: 'Flashcards', metronome: 'Metronome' };
+/** The screen each action opens on. */
+export const MENU_ACTION_SCREEN: Readonly<Record<MenuAction, Screen>> = { flashcards: 'today', metronome: 'today' };
 
 /** The swipeable pages, left to right: Home, then Teach. */
 export const PAGES = ['today', 'teach'] as const;

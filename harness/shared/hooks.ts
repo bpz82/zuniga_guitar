@@ -4,7 +4,7 @@
  * so the theme can restyle freely. Renaming or removing a hook in the HTML
  * fails test/hooks.test.ts. See docs/THEME.md.
  */
-import { APP_SHEETS, BADGED, PAGES, SCREENS, SHEETS, TABS } from './routes.ts';
+import { APP_SHEETS, BADGED, MENU_ACTIONS, PAGES, SCREENS, SHEETS, TABS } from './routes.ts';
 
 export const MX_NUMBER_FIELDS = ['bpm', 'beatsPerBar', 'beatUnit', 'subdivision', 'accentHz', 'beatHz', 'master', 'countInBars', 'targetBpm', 'stepBpm', 'everyBars', 'playBars', 'muteBars', 'repBars'] as const;
 export const MX_TEXT_FIELDS = ['groove', 'sound', 'workout'] as const;
@@ -81,6 +81,15 @@ const STATIC = [
   'band-note', 'band-invites', 'band-members', 'band-delete-who', 'band-delete-confirm', 'band-delete-cancel',
   // putting the app on a band member's phone (2026-11-03): the popup's text, steps and button, and its button in Settings
   'install-intro', 'install-steps', 'install-done', 'install-open',
+  // the daily session (2026-12-08): the opening screen (what to do now, today's blocks, one big Start)
+  'session-home', 'session-day', 'session-now', 'session-now-title', 'session-now-detail', 'session-plan', 'session-start',
+  // the session player: one colour block per module, what to do now, the module's own buttons, up next, the controls, the timer at the bottom
+  'session-player', 'session-progress', 'session-block', 'session-kind', 'session-title', 'session-detail', 'session-note',
+  'session-actions', 'session-click', 'session-clean', 'session-sloppy', 'session-tool', 'session-record', 'session-reroll',
+  'session-next', 'session-controls', 'session-back', 'session-pause', 'session-skip', 'session-timer',
+  // the end of the session, and the session's minutes in Settings
+  'session-done', 'session-minutes', 'session-streak', 'session-again',
+  'session-settings', 'session-set-metronome', 'session-set-ear', 'session-set-songwriting', 'session-set-blocks', 'session-set-save', 'session-set-note',
 ] as const;
 
 export type MxField = (typeof MX_NUMBER_FIELDS)[number] | (typeof MX_TEXT_FIELDS)[number];
@@ -100,7 +109,8 @@ export type Hook =
   | `teach-r-${(typeof RATINGS)[number]}`
   | `review-r-${(typeof RATINGS)[number]}`
   | `practice-r-${(typeof RATINGS)[number]}`
-  | `pager-${(typeof PAGES)[number]}`;
+  | `pager-${(typeof PAGES)[number]}`
+  | `menu-${(typeof MENU_ACTIONS)[number]}`;
 
 /** Hooks that must each appear exactly once in index.html. */
 export const HOOKS: readonly Hook[] = [
@@ -118,6 +128,7 @@ export const HOOKS: readonly Hook[] = [
   ...RATINGS.map((r) => `review-r-${r}` as const),
   ...RATINGS.map((r) => `practice-r-${r}` as const),
   ...PAGES.map((p) => `pager-${p}` as const),
+  ...MENU_ACTIONS.map((a) => `menu-${a}` as const),
 ];
 
 /** Hooks the code puts on elements it creates (lists, per-row buttons). */
@@ -131,7 +142,9 @@ export const CREATED_HOOKS = ['block', 'block-done', 'block-ladder', 'notify-win
   // 2026-11-03: each step of the walk-through for putting the app on a phone
   'install-step',
   // 2026-11-08: a step in the practice sequence; a lesson in a chapter's reading; the review's multiple-choice options
-  'practice-step-item', 'chapter-lesson', 'review-choice'] as const;
+  'practice-step-item', 'chapter-lesson', 'review-choice',
+  // 2026-12-08: one of today's blocks on the session's opening screen
+  'session-plan-item'] as const;
 
 /** Finds a hooked element; throws if it is missing, so a broken page fails loudly. */
 export function hook<T extends HTMLElement = HTMLInputElement>(name: Hook, root: ParentNode = document): T {

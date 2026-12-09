@@ -81,8 +81,8 @@ test('pages load tokens, then theme, then the protected base.css; no inline styl
 
 // ------------------------------------------------- app shell (2026-10-31) --
 
-test('app shell: one container per screen; every section sits inside exactly one screen; only Today starts visible', async () => {
-  const { SCREENS } = await import('../harness/shared/routes.ts');
+test('app shell: one container per screen; every section sits inside exactly one screen; only the start screen (the session, 2026-12-08) starts visible', async () => {
+  const { DEFAULT_SCREEN, SCREENS } = await import('../harness/shared/routes.ts');
   const main = html.slice(html.indexOf('<main data-zg="screens">'), html.indexOf('</main>'));
   assert.ok(main.length > 0, 'screens container present');
   const opens = SCREENS.map((s) => ({ s, at: main.indexOf(`<div data-zg="screen-${s}"`) }));
@@ -93,7 +93,7 @@ test('app shell: one container per screen; every section sits inside exactly one
   assert.ok(main.indexOf('<section') > sorted[0]!.at, 'no section before the first screen');
   for (const { s, at } of opens) {
     const tag = main.slice(at, main.indexOf('>', at) + 1);
-    assert.equal(/\shidden[\s>]/.test(tag), s !== 'today', `screen-${s} starts ${s === 'today' ? 'visible' : 'hidden'}`);
+    assert.equal(/\shidden[\s>]/.test(tag), s !== DEFAULT_SCREEN, `screen-${s} starts ${s === DEFAULT_SCREEN ? 'visible' : 'hidden'}`);
   }
   // Each menu item links to its screen's hash.
   for (const s of SCREENS) {
@@ -120,12 +120,15 @@ test('base.css: the protected hidden rule, then structure only, all at zero spec
 
 // ------------------------------------------ social-style tab bar (2026-11-01) --
 
-test('menu: one button in the top bar; its list holds Home, Teach, Record, Songs, Ear training, Goals, Cards, Settings, in that order', async () => {
+test('menu: one button in the top bar; its list holds Session, Flashcards, Home, Teach, Record, Songs, Ear training, Goals, Cards, Metronome, Settings, in that order', async () => {
   const { MENU } = await import('../harness/shared/routes.ts');
   const top = html.slice(html.indexOf('<header data-zg="topbar">'), html.indexOf('</header>'));
   assert.ok(top.includes('<nav data-zg="nav"'), 'the menu lives in the top bar');
   const list = top.slice(top.indexOf('data-zg="menu-list"'));
   const items = MENU.map((m) => (m === 'settings' ? 'menu-settings' : `tab-${m}`));
+  // 2026-12-08: Flashcards after Session, Metronome before Settings (they open part of Home).
+  items.splice(1, 0, 'menu-flashcards');
+  items.splice(items.indexOf('menu-settings'), 0, 'menu-metronome');
   for (let i = 0; i < items.length; i++) {
     assert.ok(list.includes(`data-zg="${items[i]}"`), `${items[i]} is in the list`);
     if (i > 0) assert.ok(list.indexOf(`data-zg="${items[i - 1]}"`) < list.indexOf(`data-zg="${items[i]}"`));
@@ -149,8 +152,8 @@ test('menu: the button is a disclosure for its list, closed at load', () => {
 
 test('menu: every item is an inline SVG icon (currentColor, hidden from screen readers) plus a short label', () => {
   const nav = html.slice(html.indexOf('<nav data-zg="nav"'), html.indexOf('</nav>'));
-  const items = [...nav.matchAll(/<(a|button) [^>]*data-zg="(tab-[a-z]+|menu|menu-settings)"[^>]*>([\s\S]*?)<\/\1>/g)];
-  assert.equal(items.length, 9, 'Menu, then Home, Teach, Record, Songs, Ear training, Goals, Cards, Settings');
+  const items = [...nav.matchAll(/<(a|button) [^>]*data-zg="(tab-[a-z]+|menu|menu-settings|menu-flashcards|menu-metronome)"[^>]*>([\s\S]*?)<\/\1>/g)];
+  assert.equal(items.length, 12, 'Menu, then Session, Flashcards, Home, Teach, Record, Songs, Ear training, Goals, Cards, Metronome, Settings');
   for (const [, , hook, inner] of items) {
     const svg = /^<svg ([^>]*)>/.exec(inner!);
     assert.ok(svg, `${hook} starts with its icon`);
@@ -218,7 +221,8 @@ test('sheets: each is a labelled dialog in its own screen, closed at load, with 
 });
 
 test('Home is the deck: what it works toward and the popup again, then cards and songs, goal tasks, metronome', () => {
-  const home = html.slice(html.indexOf('<div data-zg="screen-today">'), html.indexOf('<div data-zg="screen-teach"'));
+  const home = html.slice(html.indexOf('<div data-zg="screen-today"'), html.indexOf('<div data-zg="screen-teach"'));
+  assert.ok(home.length > 0, 'Home is there (hidden at load since 2026-12-08: the app opens on the session)');
   const order = ['home', 'home-goal', 'today-objectives', 'now', 'card', 'plan', 'blocks', 'metronome', 'mx-start', 'mx-note'];
   const at = order.map((h) => home.indexOf(`data-zg="${h}"`));
   at.forEach((i, k) => assert.ok(i >= 0, `${order[k]} is on Home`));

@@ -621,6 +621,20 @@ export function setupPractice(deps: PracticeDeps) {
       sheets.open('review');
       renderReview();
     },
+    /** Flashcards from the menu (2026-12-08): today's flashcards (Due today), even with a practice run in progress. */
+    flashcards() {
+      mode = 'due';
+      shown.clear();
+      revealed = false;
+      sheets.open('review');
+      renderReview();
+    },
+    /** Arriving on Home (2026-12-08: no popup of its own any more): a run in progress puts "Back to practice" in front. */
+    arriveHome() {
+      if (!inProgress()) return;
+      renderResume();
+      $('practice-resume').focus();
+    },
     /** The goal popup on Goals (2026-11-27): the goal, its edit and its check-in, whether or not a run is in progress. */
     showGoal() {
       renderGoalOpen();

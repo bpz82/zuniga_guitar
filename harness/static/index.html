@@ -21,6 +21,8 @@
       <nav data-zg="nav" aria-label="Main">
         <button type="button" data-zg="menu" aria-expanded="false" aria-controls="zg-menu-list"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>Menu</span></button>
         <div id="zg-menu-list" data-zg="menu-list">
+          <a href="#/session" data-zg="tab-session"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9.5 2h5"/></svg><span>Session</span></a>
+          <a href="#/today" data-zg="menu-flashcards"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="6" width="14" height="14" rx="2"/><path d="M7 3h12a2 2 0 0 1 2 2v12"/><path d="M7 11h6M7 15h4"/></svg><span>Flashcards</span></a>
           <a href="#/today" data-zg="tab-today"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg><span>Home</span><span data-zg="nav-badge-today" aria-hidden="true" hidden></span></a>
           <a href="#/teach" data-zg="tab-teach"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/><path d="M9 8h7M9 12h5"/></svg><span>Teach</span></a>
           <a href="#/record" data-zg="tab-record"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/></svg><span>Record</span></a>
@@ -28,6 +30,7 @@
           <a href="#/ear" data-zg="tab-ear"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 9a5 5 0 0 1 10 0c0 3.5-3.5 4.5-3.5 8a3 3 0 0 1-6 0"/><path d="M10 9a2 2 0 0 1 4 0c0 1.5-2 2-2 3.5"/></svg><span>Ear training</span></a>
           <a href="#/goals" data-zg="tab-goals"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 21V4"/><path d="M5 4h12l-2.5 4.5L17 13H5"/></svg><span>Goals</span></a>
           <a href="#/cards" data-zg="tab-cards"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="7" width="13" height="14" rx="2"/><path d="M7 7V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/></svg><span>Cards</span><span data-zg="nav-badge-cards" aria-hidden="true" hidden></span></a>
+          <a href="#/today" data-zg="menu-metronome"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 21h8l-2.5-17h-3z"/><path d="M12 15l5-8"/><path d="M6 21h12"/></svg><span>Metronome</span></a>
           <a href="#/settings" data-zg="menu-settings"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>Settings</span></a>
         </div>
       </nav>
@@ -39,7 +42,51 @@
       <a href="#/teach" data-zg="pager-teach"><span aria-hidden="true"></span>Teach</a>
     </nav>
     <main data-zg="screens">
-      <div data-zg="screen-today">
+      <div data-zg="screen-session">
+        <div data-zg="session-home">
+          <p data-zg="session-day">Today · 45 min</p>
+          <div data-zg="session-now" data-module="metronome">
+            <svg data-module-icon="metronome" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 21h8l-2.5-17h-3z"/><path d="M12 15l5-8"/><path d="M6 21h12"/></svg>
+            <svg data-module-icon="ear" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 9a5 5 0 0 1 10 0c0 3.5-3.5 4.5-3.5 8a3 3 0 0 1-6 0"/><path d="M10 9a2 2 0 0 1 4 0c0 1.5-2 2-2 3.5"/></svg>
+            <svg data-module-icon="songwriting" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 7l3 3"/></svg>
+            <h2 data-zg="session-now-title">Metronome · 25 min</h2>
+            <p data-zg="session-now-detail"></p>
+          </div>
+          <ol data-zg="session-plan" aria-label="Today's session"></ol>
+          <button type="button" data-zg="session-start"><svg width="56" height="56" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M8 5.5v13l10.5-6.5z"/></svg><span>Start</span></button>
+        </div>
+        <div data-zg="session-player" data-module="metronome" hidden>
+          <p data-zg="session-progress"></p>
+          <div data-zg="session-block">
+            <p data-zg="session-kind"></p>
+            <h2 data-zg="session-title"></h2>
+            <p data-zg="session-detail"></p>
+            <p data-zg="session-note"></p>
+            <div data-zg="session-actions">
+              <button type="button" data-zg="session-click">Start click</button>
+              <button type="button" data-zg="session-clean">Clean</button>
+              <button type="button" data-zg="session-sloppy">Sloppy</button>
+              <button type="button" data-zg="session-tool" hidden>Ear training tools</button>
+              <button type="button" data-zg="session-record" hidden>Record</button>
+              <button type="button" data-zg="session-reroll" aria-label="Re-roll: a new random draw"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg><span>Re-roll</span></button>
+            </div>
+          </div>
+          <p data-zg="session-next"></p>
+          <div data-zg="session-controls">
+            <button type="button" data-zg="session-back" aria-label="Back"><svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M6 5h2v14H6zM20 5v14l-10-7z"/></svg></button>
+            <button type="button" data-zg="session-pause">Pause</button>
+            <button type="button" data-zg="session-skip" aria-label="Skip to the next block"><svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M16 5h2v14h-2zM4 5v14l10-7z"/></svg></button>
+          </div>
+          <p data-zg="session-timer" role="timer" aria-live="off">0:00</p>
+        </div>
+        <div data-zg="session-done" hidden>
+          <h2>Session done</h2>
+          <p data-zg="session-minutes"></p>
+          <p data-zg="session-streak"></p>
+          <button type="button" data-zg="session-again">Back to start</button>
+        </div>
+      </div>
+      <div data-zg="screen-today" hidden>
         <section data-zg="home" aria-labelledby="zg-home-heading">
           <h2 id="zg-home-heading">Today's deck</h2>
           <p data-zg="home-goal"></p>
@@ -315,6 +362,16 @@
           <label>Quiet hours end <input type="time" data-zg="quiet-end"></label>
           <button data-zg="save-quiet">Save quiet hours</button>
           <button data-zg="use-zone">Use this device's time zone</button>
+        </section>
+        <section data-zg="session-settings">
+          <h2>Daily session</h2>
+          <p>Minutes for each part of the session (0 leaves it out), and how many blocks the metronome's minutes are split into. Each block draws its own workout, key and click.</p>
+          <label>Metronome minutes <input type="number" data-zg="session-set-metronome" min="0" max="240" inputmode="numeric"></label>
+          <label>Metronome blocks <input type="number" data-zg="session-set-blocks" min="1" max="12" inputmode="numeric"></label>
+          <label>Ear training minutes <input type="number" data-zg="session-set-ear" min="0" max="240" inputmode="numeric"></label>
+          <label>Songwriting minutes <input type="number" data-zg="session-set-songwriting" min="0" max="240" inputmode="numeric"></label>
+          <p data-zg="session-set-note" role="status"></p>
+          <button type="button" data-zg="session-set-save">Save session</button>
         </section>
         <section>
           <h2>Account and sync</h2>

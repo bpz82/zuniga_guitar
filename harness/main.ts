@@ -58,6 +58,7 @@ import { setupEar } from './ear/ear-ui.ts';
 import { setupRecorder } from './recorder/recorder-ui.ts';
 import { setupGoals } from './home/goals-ui.ts';
 import { setupPractice } from './home/practice-ui.ts';
+import { setupSession } from './home/session-ui.ts';
 import { setupShell } from './shared/shell.ts';
 import { setupSheets } from './shared/sheets.ts';
 import type { Sheets } from './shared/sheets.ts';
@@ -80,8 +81,8 @@ import { focusGoal, goalWhen, homeObjectives } from './home/today.ts';
 import type { Objective } from './home/today.ts';
 import { chapterLine, teachDeck, teachObjectives } from './home/teach.ts';
 import { setupSwipe } from './shared/swipe.ts';
-import { isPage, PAGES, pageAfter, startScreen } from './shared/routes.ts';
-import type { Page, Screen } from './shared/routes.ts';
+import { isPage, MENU_ACTIONS, PAGES, pageAfter, startScreen } from './shared/routes.ts';
+import type { MenuAction, Page, Screen } from './shared/routes.ts';
 
 interface Config {
   supabaseUrl?: string;
@@ -132,6 +133,9 @@ let goalsUi!: ReturnType<typeof setupGoals>;
 let theoryHost!: ModuleHost;
 let theoryUi!: ReturnType<typeof setupTheory>;
 let practiceUi!: ReturnType<typeof setupPractice>;
+let sessionUi!: ReturnType<typeof setupSession>;
+/** A menu entry that opens part of Home (Flashcards, Metronome), to run once Home is shown. */
+let menuAction: MenuAction | null = null;
 let shell!: Shell;
 let sheets!: Sheets;
 let bandUi!: ReturnType<typeof setupBand>;
@@ -340,9 +344,15 @@ function arrive(screen: Screen) {
   lastScreen = screen;
   if (isPage(screen) && !introduced.has(screen)) {
     introduced.add(screen);
-    // The app opens on flashcards (Blake, 2026-11-27): no goal popup, no choice in front of them. Teach keeps its objectives popup.
-    if (screen === 'today') practiceUi.openFlashcards();
-    else sheets.open('teach-objectives');
+    // Teach keeps its objectives popup. Home has none (2026-12-08): the app opens on the daily session, and the
+    // flashcards Home opened with (2026-11-27) are their own menu entry now.
+    if (screen === 'teach') sheets.open('teach-objectives');
+  }
+  if (screen === 'today') {
+    const action = menuAction;
+    menuAction = null;
+    if (action) runMenuAction(action);
+    else practiceUi.arriveHome(); // a practice run in progress: "Back to practice" in front
   }
   // Goals is where the goal lives now (2026-11-27): arriving shows the live goal (and its check-in) or, with none, the new-goal sheet.
   if (screen === 'goals') {
@@ -353,6 +363,20 @@ function arrive(screen: Screen) {
     signInPending = false;
     sheets.open('signin');
   }
+}
+
+/** Flashcards and Metronome in the menu (2026-12-08): each opens its part of Home. */
+function runMenuAction(action: MenuAction) {
+  if (action === 'flashcards') practiceUi.flashcards();
+  else {
+    sheets.closeAll();
+    $('metronome').scrollIntoView({ block: 'start' });
+  }
+}
+function openFromMenu(action: MenuAction) {
+  if (shell.current() === 'today') return runMenuAction(action);
+  menuAction = action;
+  shell.go('today');
 }
 
 const BADGE_LABEL = { today: 'Home', cards: 'Cards' } as const;
@@ -378,6 +402,7 @@ function render() {
   renderHome();
   renderTeach();
   practiceUi.render();
+  sessionUi.render();
   const lib = replica.library;
   const now = Date.now();
   const s = sessionFor(lib, now);
@@ -677,7 +702,7 @@ async function startMember() {
   songsUi = setupSongs(songsHost, say, afterChange, () => undefined, { files: () => tabBlobs, cloud: tabCloud, sheets }, { schedule, now: Date.now });
   songsUi.wire();
   // Settings a band member doesn't have: reminders, practice times, setup tools.
-  for (const h of ['settings-notify', 'settings-times', 'dev'] as const) $(h).hidden = true;
+  for (const h of ['settings-notify', 'settings-times', 'dev', 'session-settings'] as const) $(h).hidden = true;
   wireAccount();
   $('account').textContent += member ? ' (band member)' : ' (band access removed)';
   shell = setupShell((screen) => (sheets.closeAll(), render(), screen === 'settings' ? void bandUi.refresh() : bandUi.forget()), 'member');
@@ -780,6 +805,13 @@ function wire() {
   goalsUi.wire();
   theoryUi.wire();
   practiceUi.wire();
+  sessionUi.wire();
+  for (const action of MENU_ACTIONS) {
+    $(`menu-${action}`).onclick = (e) => {
+      e.preventDefault(); // its link is Home's; the entry opens a part of Home
+      openFromMenu(action);
+    };
+  }
   $('enable-push').onclick = () => void enableNotifications().catch((e) => say((e as Error).message));
   wireAccount();
 }
@@ -905,6 +937,19 @@ async function main() {
       await afterChange();
     },
   });
+  // The daily session (Blake, 2026-12-08): what the app opens on. Played time is written through record() above.
+  sessionUi = setupSession({
+    library: () => replica.library,
+    storageKey: () => `zg-session-run-${userId}`,
+    say,
+    metronome: metronomeHost,
+    logPlayed: (r) => record(r),
+    configKey: () => `zg-session-config-${userId}`,
+    recorder: { start: (p) => recorder.improv(p), stop: () => recorder.stop(), recording: () => recorder.recording() },
+    openEar: () => shell.go('ear'),
+    shown: () => shell?.current() === 'session',
+    afterChange,
+  });
   wire();
   $('card').dataset.started = String(Date.now());
   $('teach-card').dataset.started = String(Date.now());
@@ -927,7 +972,7 @@ async function main() {
       if (to) shell.go(to);
     },
   );
-  if (TEST_HOOKS) (window as unknown as { zg: unknown }).zg = { replica, deck, metronome, songs: songsHost, tabs: tabBlobs, ear: { host: earHost, ui: earUi }, recorder: { host: recHost, ui: recorder }, theory: { host: theoryHost, content: (id: string) => contentOf(theoryHost, id) }, practice: practiceUi, shell, sheets };
+  if (TEST_HOOKS) (window as unknown as { zg: unknown }).zg = { replica, deck, metronome, songs: songsHost, tabs: tabBlobs, ear: { host: earHost, ui: earUi }, recorder: { host: recHost, ui: recorder }, theory: { host: theoryHost, content: (id: string) => contentOf(theoryHost, id) }, practice: practiceUi, session: sessionUi, shell, sheets };
   const synced = client ? await syncNow().then(() => true, (e) => (say(`Offline: ${(e as Error).message}`), false)) : true;
   // Settings never set (on any synced device): use this device's time zone instead of the UTC default.
   if (synced) {

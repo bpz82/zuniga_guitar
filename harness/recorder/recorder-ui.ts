@@ -185,6 +185,10 @@ export function setupRecorder(
   return {
     improv,
     recording: () => live !== null,
+    /** Stops the take being recorded (it is saved as usual). The daily session's songwriting block uses it (2026-12-08). */
+    stop() {
+      if (live?.recorder.state === 'recording') live.recorder.stop();
+    },
     render() {
       if (!host.enabled) {
         status(`Recorder switched off: ${host.disabledReason}`);

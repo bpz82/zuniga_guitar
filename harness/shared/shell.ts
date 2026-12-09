@@ -7,10 +7,14 @@
  * only: the look is the theme's job.
  * 2026-11-03 (band members): a band member's menu lists only Songs and
  * Settings, and a link to any other screen goes back to where he was.
+ * 2026-12-08: the daily session opens the app; the menu also holds two
+ * entries that open a part of Home (Flashcards, Metronome), hidden for a role
+ * without Home. The page's root says which screen shows (data-screen), so the
+ * theme can give the session the whole screen.
  */
 import { hook } from './hooks.ts';
 import type { Hook } from './hooks.ts';
-import { hashOf, isPage, MENU, PAGES, SCREENS, screenFor, screensFor, startScreen } from './routes.ts';
+import { hashOf, isPage, MENU, MENU_ACTION_SCREEN, MENU_ACTIONS, PAGES, SCREENS, screenFor, screensFor, startScreen } from './routes.ts';
 import type { Role, Screen } from './routes.ts';
 
 export interface Shell {
@@ -31,6 +35,7 @@ export function setupShell(onShow: (screen: Screen) => void = () => undefined, r
   let current: Screen = startScreen('', role).screen;
   // Menu items for screens this role can't reach are not offered at all.
   for (const m of MENU) hook<HTMLElement>(menuHook(m)).hidden = !allowed.includes(m);
+  for (const a of MENU_ACTIONS) hook<HTMLElement>(`menu-${a}`).hidden = !allowed.includes(MENU_ACTION_SCREEN[a]);
 
   // ---- the menu (2026-11-03; the More sheet's logic, 2026-11-01) ----
   // A disclosure: the button's aria-expanded and the list's data-open say
@@ -72,6 +77,7 @@ export function setupShell(onShow: (screen: Screen) => void = () => undefined, r
     // Screens share the page's scroll: a newly opened screen starts at the top.
     if (screen !== current) window.scrollTo(0, 0);
     current = screen;
+    document.documentElement.dataset.screen = screen;
     for (const s of SCREENS) hook<HTMLElement>(`screen-${s}` as Hook).hidden = s !== screen;
     const mark = (el: HTMLElement, on: boolean) => (on ? el.setAttribute('aria-current', 'page') : el.removeAttribute('aria-current'));
     for (const m of menu) mark(hook<HTMLElement>(menuHook(m)), m === screen);
