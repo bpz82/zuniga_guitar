@@ -167,6 +167,7 @@ After either, open the app, check it says Ready, and rate one card.
 
 **What a rollback cannot undo:**
 - **Events already written to Supabase.** The log is append-only. A rollback changes the code, not the data, so reviews, goals and settings recorded by the bad version stay. Old code must still read them (event formats are permanent).
+- **The daily session's settings item (2026-12-08).** Minutes, blocks and the cue sound are one `item-set` (`ds-config`, module `daily-session`). Rolling back to a build from before it is safe: that build accepts the row (any module id and flat fields are valid) and ignores it, so nothing is set aside. The item stays in the log and the rolled-back build simply shows the defaults; rolling forward again picks it up.
 - **SQL migrations already applied.** Vercel never touches the database. A migration that ran stays until a new migration fixes it, so write migrations that old and new code both work with.
 
 Not yet tried once: do a practice rollback (Vercel **Promote** of the previous deployment, then promote the newest back) before real customers, and tick it here when done.

@@ -81,7 +81,7 @@ export class MetronomePlayer {
     if (nav.audioSession) nav.audioSession.type = 'playback';
     else this.#playbackSession();
     if (!this.#ctx) {
-      this.#ctx = new AudioContext({ latencyHint: 'interactive' });
+      this.#ctx = new (globalThis.AudioContext ?? (globalThis as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)({ latencyHint: 'interactive' }); // older iOS Safari only has the prefixed one
       this.#out = this.#ctx.createGain();
       // A gentle limiter so stacked hits never clip.
       const limiter = this.#ctx.createDynamicsCompressor();

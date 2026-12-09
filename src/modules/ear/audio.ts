@@ -20,7 +20,7 @@ export class EarPlayer {
     const nav = navigator as Navigator & { audioSession?: { type: string } };
     if (nav.audioSession) nav.audioSession.type = 'playback';
     if (!this.#ctx) {
-      this.#ctx = new AudioContext({ latencyHint: 'interactive' });
+      this.#ctx = new (globalThis.AudioContext ?? (globalThis as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)({ latencyHint: 'interactive' }); // older iOS Safari only has the prefixed one
       this.#out = this.#ctx.createGain();
       this.#out.gain.value = 0.5;
       const limiter = this.#ctx.createDynamicsCompressor();

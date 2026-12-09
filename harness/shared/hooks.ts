@@ -89,7 +89,7 @@ const STATIC = [
   'session-next', 'session-controls', 'session-back', 'session-pause', 'session-skip', 'session-timer',
   // the end of the session, and the session's minutes in Settings
   'session-done', 'session-minutes', 'session-streak', 'session-again',
-  'session-settings', 'session-set-metronome', 'session-set-ear', 'session-set-songwriting', 'session-set-blocks', 'session-set-save', 'session-set-note',
+  'session-settings', 'session-set-metronome', 'session-set-ear', 'session-set-improv', 'session-set-songwriting', 'session-set-blocks', 'session-set-cue', 'session-set-save', 'session-set-note',
 ] as const;
 
 export type MxField = (typeof MX_NUMBER_FIELDS)[number] | (typeof MX_TEXT_FIELDS)[number];

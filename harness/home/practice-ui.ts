@@ -72,6 +72,11 @@ export interface PracticeDeps {
   readonly storageKey: () => string;
   /** Rates a song card (the songs module's own scheduler write). Throws if it was not saved. */
   readonly rateSong: (cardId: string, rating: Rating, durationMs: number) => Promise<void>;
+  /**
+   * Goes to Home (where goal-led practice lives), then runs `then` once Home is shown; at once if Home is already on
+   * screen. "Let's practise" on Goals uses it, so the practice choice never opens over the Goals screen.
+   */
+  readonly goHome: (then: () => void) => void;
   /** Opens one of the app's tools (metronome, recorder, ear training). */
   readonly openTool: (tool: Exclude<Tool, null>) => void;
   /** Which flashcards review may show, and which may come as new (the chapter horizon). */
@@ -567,6 +572,10 @@ export function setupPractice(deps: PracticeDeps) {
     const stage = $('review-stage');
     stage.hidden = mode === null;
     if (mode === null) return;
+    const card = $('review-card');
+    // A result is on screen (right, wrong or Hard, held until Next): the Due/New label stays that card's. The pick below is the
+    // card that comes next, and its kind must not show over the one being read.
+    if (card.dataset.card && card.dataset.result) return;
     const pick = nextReview(lib(), Date.now(), mode, f, shown);
     $('review-empty').hidden = pick !== null;
     $('review-deck').hidden = pick === null;
@@ -578,7 +587,6 @@ export function setupPractice(deps: PracticeDeps) {
     if (pick.cycle) shown.clear();
     $('review-kind').textContent = pick.kind === 'due' ? 'Due' : pick.kind === 'new' ? 'New' : 'Repeat (extra practice)';
     $('review-kind').dataset.kind = pick.kind;
-    const card = $('review-card');
     if (card.dataset.card !== pick.cardId) {
       revealed = false;
       card.dataset.started = String(Date.now());
@@ -708,9 +716,11 @@ export function setupPractice(deps: PracticeDeps) {
         await deps.record(r);
         renderGoalOpen();
       };
+      // From Goals, "Let's practise" goes to Home first (the goal-led practice is Home's), then the choice opens there: the
+      // practice never stacks on the Goals screen, and closing it leaves you on Home, not back on Goals.
       $('goal-open-next').onclick = () => {
         sheets.close('goal-open');
-        sheets.open('practice-choice');
+        deps.goHome(() => sheets.open('practice-choice'));
       };
       // The choice, with nothing behind it.
       $('choose-with').onclick = () => {

@@ -1414,6 +1414,58 @@ try {
   for (const d of [blake, mike, sam]) await d.ctx.close();
   step('band: a used link is refused (signed out, told why); without a link a sign-up is an owner; a signed-in owner opening a link stays himself');
 
+  // ------------------------------------------ the session's settings sync across devices (fix round 2, 2026-12-08)
+  // Minutes, blocks and the cue are one module item (`ds-config`, module `daily-session`) in the log, so a second
+  // device on the same account shows them after a sync; the latest save on either device wins.
+  {
+    const a = await device(OWNER);
+    const b = await device(OWNER);
+    for (const d of [a, b]) {
+      await d.p.goto(url);
+      await d.p.waitForFunction(() => window.zg?.replica && /Synced/.test(document.querySelector('[data-zg="status"]').textContent));
+    }
+    assert.equal(await b.p.evaluate(() => window.zg.replica.library.items.has('ds-config')), false, 'nothing saved yet');
+    await go(a.p, 'settings');
+    await a.p.fill('[data-zg="session-set-metronome"]', '20');
+    await a.p.fill('[data-zg="session-set-blocks"]', '4');
+    await a.p.fill('[data-zg="session-set-ear"]', '8');
+    await a.p.fill('[data-zg="session-set-improv"]', '6');
+    await a.p.fill('[data-zg="session-set-songwriting"]', '12');
+    await a.p.uncheck('[data-zg="session-set-cue"]');
+    await a.p.click('[data-zg="session-set-save"]');
+    await a.p.waitForFunction(() => window.zg.replica.library.items.has('ds-config'));
+    await a.p.click('[data-zg="sync"]');
+    await a.p.waitForFunction(() => window.zg.replica.pendingCount === 0);
+    assert.deepEqual(await a.p.evaluate(() => window.zg.replica.library.items.get('ds-config')), { id: 'ds-config', module: 'daily-session', fields: { metronome: 20, ear: 8, improv: 6, songwriting: 12, metronomeBlocks: 4, cue: false } });
+    assert.equal(await a.p.evaluate(() => window.zg.replica.library.settings.dailySession), undefined, 'the settings event is unchanged');
+    // Device two: sync, and its Settings and its session show the same.
+    await go(b.p, 'settings');
+    await b.p.click('[data-zg="sync"]');
+    await b.p.waitForFunction(() => window.zg.replica.library.items.has('ds-config'));
+    await b.p.waitForFunction(() => document.querySelector('[data-zg="session-set-metronome"]').value === '20');
+    assert.deepEqual(await b.p.evaluate(() => ['session-set-metronome', 'session-set-blocks', 'session-set-ear', 'session-set-improv', 'session-set-songwriting'].map((h) => document.querySelector(`[data-zg="${h}"]`).value)), ['20', '4', '8', '6', '12']);
+    assert.equal(await b.p.isChecked('[data-zg="session-set-cue"]'), false, 'the cue setting travelled too');
+    await go(b.p, 'session');
+    await b.p.waitForFunction(() => document.querySelector('[data-zg="session-now-title"]').textContent === 'Metronome · 20 min');
+    assert.deepEqual(await b.p.evaluate(() => window.zg.session.current().plan.map((x) => x.id)), ['metronome-1', 'metronome-2', 'metronome-3', 'metronome-4', 'ear', 'improv', 'songwriting']);
+    // The latest save wins: device two changes the ear minutes, device one syncs and shows them.
+    await go(b.p, 'settings');
+    await b.p.fill('[data-zg="session-set-ear"]', '6');
+    await b.p.check('[data-zg="session-set-cue"]');
+    await b.p.click('[data-zg="session-set-save"]');
+    await b.p.waitForFunction(() => window.zg.replica.library.items.get('ds-config')?.fields.ear === 6);
+    await b.p.click('[data-zg="sync"]');
+    await b.p.waitForFunction(() => window.zg.replica.pendingCount === 0);
+    await a.p.click('[data-zg="sync"]');
+    await a.p.waitForFunction(() => window.zg.replica.library.items.get('ds-config')?.fields.ear === 6);
+    await a.p.waitForFunction(() => document.querySelector('[data-zg="session-set-ear"]').value === '6' && document.querySelector('[data-zg="session-set-cue"]').checked);
+    // Neither device set anything aside as a bad row: the server holds one item-set per save.
+    assert.deepEqual(server.events.filter((e) => e.event.type === 'item-set' && e.event.item.id === 'ds-config').map((e) => e.event.item.fields.ear), [8, 6]);
+    assert.ok(!/bad rows/.test(await a.p.textContent('[data-zg="status"]')) && !/bad rows/.test(await b.p.textContent('[data-zg="status"]')));
+    for (const d of [a, b]) await d.ctx.close();
+    step('session settings: saved in Settings as one module item, a second device on the account shows them after a sync (minutes, blocks, the cue); the latest save wins; no settings-event field, no bad rows');
+  }
+
   // The metronome's root cause (2026-11-02): settings never set left the zone at UTC, so the default 9-to-5 quiet
   // hours fell at 4am to noon in New York and silenced the metronome all morning. Now the device's zone is used.
   const nyContext = await browser.newContext({ timezoneId: 'America/New_York' });
@@ -1996,16 +2048,17 @@ try {
           .map(([z, b]) => `${z} ${Math.round(b.width)}x${Math.round(b.height)}`);
       });
 
-    // 1. Opening the app: the session, what to do now, today's three blocks, one big Start across the bottom half.
+    // 1. Opening the app: the session, what to do now, today's four blocks as chips, one big Start across the bottom half.
     await p.goto(url);
     await p.waitForFunction(() => document.querySelector('[data-zg="status"]').textContent.includes('Ready'));
     assert.equal(new URL(p.url()).hash, '#/session');
     assert.deepEqual(await view(), ['session-home']);
     assert.equal(await p.evaluate(() => [...document.querySelectorAll('dialog')].some((d) => d.open)), false, 'nothing on top');
-    assert.equal(await text('session-now-title'), 'Metronome · 25 min');
+    assert.equal(await text('session-now-title'), 'Metronome · 20 min');
     assert.equal(await attr('session-now', 'data-module'), 'metronome');
-    assert.match(await text('session-now-detail'), /^5 × 5:00 · first: .+ in .+ · (Steady click|Tempo ramp|Gap click|Ladder rep)$/);
-    assert.deepEqual(await p.$$eval('[data-zg="session-plan-item"]', (li) => li.map((x) => [x.dataset.module, x.textContent])), [['metronome', 'Metronome · 25 min'], ['ear', 'Ear training · 10 min'], ['songwriting', 'Songwriting · 10 min']]);
+    assert.equal(await text('session-day'), 'Today · 45 min');
+    assert.match(await text('session-now-detail'), /^4 × 5:00 · first: .+ in .+ · (Steady click|Tempo ramp|Gap click|Ladder rep)$/);
+    assert.deepEqual(await p.$$eval('[data-zg="session-plan-item"]', (li) => li.map((x) => [x.dataset.module, x.textContent])), [['metronome', 'Metronome · 20 min'], ['ear', 'Ear training · 10 min'], ['improv', 'Improv · 5 min'], ['songwriting', 'Songwriting · 10 min']]);
     const startBox = await p.locator('[data-zg="session-start"]').boundingBox();
     assert.ok(startBox.height >= 0.4 * 844 && startBox.y + startBox.height >= 0.93 * 844 && startBox.y >= 0.3 * 844, `Start fills the bottom half (${Math.round(startBox.y)} + ${Math.round(startBox.height)})`);
     const menuBox = await p.locator('[data-zg="menu"]').boundingBox();
@@ -2013,7 +2066,7 @@ try {
     assert.equal(await p.isVisible('[data-zg="status"]'), false, 'no status line over the session');
     await fits('opening screen');
     assert.deepEqual(await small(), []);
-    step('session: the app opens on the daily session (what to do now, today\'s three blocks, one big Start across the bottom half); nothing scrolls at 390x844');
+    step('session: the app opens on the daily session (what to do now, today\'s four blocks as chips: Metronome 20, Ear training 10, Improv 5, Songwriting 10, one big Start across the bottom half); nothing scrolls at 390x844');
 
     // 2. One tap starts it: the first metronome block, full screen, timer at the bottom.
     await p.click('[data-zg="session-start"]');
@@ -2021,7 +2074,8 @@ try {
     assert.equal((await run()).started, true);
     assert.equal((await run()).index, 0);
     assert.equal(await attr('session-player', 'data-module'), 'metronome');
-    assert.equal(await text('session-kind'), 'Metronome · 1 of 5');
+    assert.equal(await text('session-kind'), 'Metronome · 1 of 4');
+    assert.equal(await text('session-progress'), 'Block 1 of 7 · 45 min left');
     assert.match(await text('session-timer'), /^(5:00|4:59)$/);
     assert.equal(await attr('session-timer', 'data-state'), 'running');
     assert.match(await text('session-next'), /^Up next · Metronome · .+ in .+ · 5:00$/);
@@ -2062,14 +2116,16 @@ try {
     assert.match(blank, /background-color/, 'the colour change is a transition');
     await p.clock.runFor(5 * 60_000);
     await wait(() => window.zg.session.current().index === 1);
-    assert.equal(await text('session-kind'), 'Metronome · 2 of 5');
+    assert.equal(await text('session-kind'), 'Metronome · 2 of 4');
+    assert.match(await text('session-progress'), /^Block 2 of 7 · 40 min left$/);
     await wait(() => window.zg.replica.library.activity.filter((e) => e.type === 'played').length === 1);
     assert.deepEqual(await played(), [5], 'the first block is in the log as 5 minutes played');
-    await p.clock.runFor(20 * 60_000);
-    await wait(() => window.zg.session.current().index === 5);
-    assert.equal(await attr('session-player', 'data-module'), 'ear', 'the ear block: its own colour');
-    await wait(() => window.zg.replica.library.activity.filter((e) => e.type === 'played').length === 5);
-    assert.deepEqual(await played(), [5, 5, 5, 5, 5]);
+    await p.clock.runFor(15 * 60_000);
+    await wait(() => window.zg.session.current().index === 4);
+    assert.equal(await attr('session-player', 'data-module'), 'ear', 'the ear block: its own colour, after 20 minutes of metronome');
+    assert.match(await text('session-progress'), /^Block 5 of 7 · 25 min left$/);
+    await wait(() => window.zg.replica.library.activity.filter((e) => e.type === 'played').length === 4);
+    assert.deepEqual(await played(), [5, 5, 5, 5]);
     await p.emulateMedia({ reducedMotion: 'reduce' });
     assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('[data-zg="session-player"]')).transitionDuration), '0s', 'no colour fade under reduced motion');
     await p.emulateMedia({ reducedMotion: 'no-preference' });
@@ -2077,6 +2133,7 @@ try {
 
     // 5. Ear training: its randomizer and the Beato alternative, re-roll, and the full Ear training screen a tap away.
     assert.equal(await text('session-kind'), 'Ear training');
+    assert.ok(await p.isHidden('[data-zg="session-record"]'));
     assert.match(await text('session-title'), /^(Acoustic|Electric) \+ (vinyl|digital)$/);
     assert.match(await text('session-note'), /Beato/);
     assert.ok(await p.isVisible('[data-zg="session-tool"]'));
@@ -2099,32 +2156,66 @@ try {
     assert.equal(await text('session-kind'), 'Ear training', 'back where it was, the clock still running');
     step('session: ear training draws acoustic/electric + vinyl/digital with the Beato alternative, re-rolls, and opens the full Ear training screen');
 
-    // 6. Songwriting: one of the 20 prompts, re-roll, and a take recorded with the existing recorder.
+    // 6. Improv (5 minutes): the existing improv randomizer (acoustic or electric, 1 to 6 chords, "Pick a new chord"), re-roll, and a take recorded with the existing recorder.
     await p.clock.runFor(10 * 60_000);
-    await wait(() => window.zg.session.current().index === 6);
-    assert.equal(await attr('session-player', 'data-module'), 'songwriting');
-    for (let i = 0; i < 3; i++) {
-      const before = (await run()).draws.songwriting.prompt.id;
-      await p.click('[data-zg="session-reroll"]');
-      await wait((id) => window.zg.session.current().draws.songwriting.prompt.id !== id, before);
-    }
-    const prompt = (await run()).draws.songwriting.prompt.text;
-    assert.equal(await text('session-title'), prompt);
-    assert.equal(await attr('session-title', 'data-long'), '', 'a long prompt is set smaller');
-    await fits('songwriting block');
-    await timerLow('songwriting block');
+    await wait(() => window.zg.session.current().index === 5);
+    assert.equal(await attr('session-player', 'data-module'), 'improv', 'its own colour');
+    assert.match(await text('session-progress'), /^Block 6 of 7 · 15 min left$/);
+    assert.equal(await text('session-kind'), 'Improv');
+    assert.match(await text('session-title'), /^(Acoustic|Electric) · [1-6] chords?$/);
+    assert.equal(await text('session-detail'), 'Pick a new chord');
+    assert.ok(await p.isVisible('[data-zg="session-record"]'));
+    assert.equal(await text('session-record'), 'Record a take');
+    assert.ok(await p.isVisible('[data-zg="session-reroll"]'));
+    for (const h of ['session-click', 'session-clean', 'session-sloppy', 'session-tool']) assert.ok(await p.isHidden(`[data-zg="${h}"]`), `${h} is not on the improv block`);
+    assert.match(await text('session-next'), /^Up next · Songwriting · 10:00$/);
+    await fits('improv block');
+    await timerLow('improv block');
     assert.deepEqual(await small(), []);
+    for (let i = 0; i < 6; i++) {
+      const before = (await run()).draws.improv;
+      await p.click('[data-zg="session-reroll"]');
+      await wait((t) => window.zg.session.current().draws.improv.text !== t, before.text);
+      const after = (await run()).draws.improv;
+      assert.equal(after.kind, 'improv');
+      assert.match(after.text, /^(Acoustic|Electric) · [1-6] chords? · Pick a new chord$/);
+      assert.notEqual(after.text, before.text, 'a re-roll never repeats the draw');
+      assert.equal(await text('session-title'), after.text.replace(/ · Pick a new chord$/, ''));
+    }
+    const line = (await run()).draws.improv.text;
     await p.click('[data-zg="session-record"]');
     await wait(() => document.querySelector('[data-zg="session-record"]').getAttribute('aria-pressed') === 'true');
+    assert.equal(await p.isDisabled('[data-zg="session-reroll"]'), true, 're-roll waits while recording');
     await p.waitForTimeout(1500);
     await p.click('[data-zg="session-record"]');
-    await wait((t) => [...window.zg.replica.library.items.values()].some((i) => i.module === 'recorder' && i.fields.prompt === t), prompt);
-    const take = await p.evaluate((t) => [...window.zg.replica.library.items.values()].find((i) => i.module === 'recorder' && i.fields.prompt === t).fields, prompt);
+    await wait((t) => [...window.zg.replica.library.items.values()].some((i) => i.module === 'recorder' && i.fields.prompt === t), line);
+    const take = await p.evaluate((t) => [...window.zg.replica.library.items.values()].find((i) => i.module === 'recorder' && i.fields.prompt === t).fields, line);
     assert.equal(take.kind, 'take');
     assert.equal(take.index, 1);
     assert.equal(take.of, 1);
-    assert.match(take.runId, /^run-/);
-    step('session: songwriting draws one of the 20 prompts, re-rolls (never the last one), and records a take with the existing recorder, saved with its prompt');
+    assert.match(take.runId, /^run-/, 'an improv run: the same path as the Record screen\'s improv');
+    assert.match(take.title, /Pick a new chord/);
+    step('session: the improv block draws acoustic/electric + 1-6 chords with "Pick a new chord", re-rolls (never the last draw), and records a take with the existing recorder (fake microphone), saved as an improv run with the draw as its prompt');
+
+    // 6b. Songwriting (10 minutes): only the word and the timer. No prompt, no re-roll, no record, no tools.
+    await p.clock.runFor(5 * 60_000);
+    await wait(() => window.zg.session.current().index === 6);
+    assert.equal(await attr('session-player', 'data-module'), 'songwriting');
+    assert.match(await text('session-progress'), /^Block 7 of 7 · 10 min left$/);
+    assert.equal(await text('session-title'), 'Songwriting');
+    assert.equal(await p.evaluate(() => document.querySelector('[data-zg="session-block"]').innerText.trim()), 'Songwriting', 'the block says the one word and nothing else');
+    assert.equal(await text('session-kind'), '');
+    assert.equal(await text('session-detail'), '');
+    assert.equal(await text('session-note'), '');
+    for (const h of ['session-reroll', 'session-record', 'session-click', 'session-clean', 'session-sloppy', 'session-tool']) assert.ok(await p.isHidden(`[data-zg="${h}"]`), `${h} is hidden on the songwriting block`);
+    assert.deepEqual((await run()).draws.songwriting, { kind: 'songwriting', text: '' }, 'no prompt is drawn');
+    assert.equal(await text('session-next'), 'Up next · Session done');
+    for (const h of ['session-back', 'session-pause', 'session-skip']) assert.ok(await p.isVisible(`[data-zg="${h}"]`), h);
+    assert.match(await text('session-timer'), /^(10:00|9:5\d)$/);
+    await fits('songwriting block');
+    await timerLow('songwriting block');
+    assert.deepEqual(await small(), []);
+    step('session: the songwriting block is only the title "Songwriting", the big timer, the up-next strip and back/pause/skip (no prompt, re-roll, record or tools)');
 
     // 7. A reload keeps the session where it was: the same block, the same clock.
     const before = await run();
@@ -2135,14 +2226,15 @@ try {
     const after = await run();
     assert.equal(after.index, 6);
     assert.equal(after.runningSince, before.runningSince, 'the clock kept counting from when the block started');
-    assert.equal(after.draws.songwriting.prompt.id, before.draws.songwriting.prompt.id, 'the same prompt');
+    assert.deepEqual(after.draws.improv, before.draws.improv, 'the same improv draw');
+    assert.deepEqual(after.draws.songwriting, { kind: 'songwriting', text: '' });
     step('session: a reload keeps the block, its draw and its clock (wall-clock timers)');
 
     // 8. The end: Session done, minutes played, streak; then a way back.
     await p.clock.runFor(11 * 60_000);
     await wait(() => !document.querySelector('[data-zg="session-done"]').hidden);
     await wait(() => window.zg.replica.library.activity.filter((e) => e.type === 'played').reduce((n, e) => n + e.minutes, 0) === 45);
-    assert.deepEqual(await played(), [5, 5, 5, 5, 5, 10, 10]);
+    assert.deepEqual(await played(), [5, 5, 5, 5, 10, 5, 10]);
     assert.equal(await text('session-minutes'), '45 minutes played');
     assert.equal(await text('session-streak'), '1-day streak');
     await fits('session done');
@@ -2152,28 +2244,35 @@ try {
     assert.equal(await text('session-day'), 'Session 2 today · 45 min');
     step('session: the end says Session done, 45 minutes played and the streak, and goes back to the start');
 
-    // 9. Settings: minutes per module and the number of metronome blocks.
+    // 9. Settings: minutes per module (improv too) and the number of metronome blocks.
     await p.click('[data-zg="menu"]');
     await p.click('[data-zg="menu-settings"]');
     await wait(() => !document.querySelector('[data-zg="screen-settings"]').hidden);
-    assert.equal(await p.inputValue('[data-zg="session-set-metronome"]'), '25');
-    assert.equal(await p.inputValue('[data-zg="session-set-blocks"]'), '5');
-    await p.fill('[data-zg="session-set-metronome"]', '20');
-    await p.fill('[data-zg="session-set-blocks"]', '4');
+    assert.deepEqual(await p.evaluate(() => ['session-set-metronome', 'session-set-blocks', 'session-set-ear', 'session-set-improv', 'session-set-songwriting'].map((h) => document.querySelector(`[data-zg="${h}"]`).value)), ['20', '4', '10', '5', '10'], 'the defaults: 20 min in 4 blocks, ear 10, improv 5, songwriting 10');
+    await p.fill('[data-zg="session-set-metronome"]', '24');
+    await p.fill('[data-zg="session-set-blocks"]', '3');
+    await p.fill('[data-zg="session-set-improv"]', '8');
     await p.click('[data-zg="session-set-save"]');
-    await wait(() => JSON.parse(localStorage.getItem('zg-session-config-local') ?? 'null')?.metronome === 20);
+    await wait(() => JSON.parse(localStorage.getItem('zg-session-config-local') ?? 'null')?.metronome === 24);
     assert.match(await text('session-set-note'), /^Saved/);
     await p.fill('[data-zg="session-set-blocks"]', '0');
     await p.click('[data-zg="session-set-save"]');
     await wait(() => /^Not saved/.test(document.querySelector('[data-zg="session-set-note"]').textContent));
-    assert.equal(await p.evaluate(() => JSON.parse(localStorage.getItem('zg-session-config-local')).metronomeBlocks), 4, 'a bad value changes nothing');
+    assert.equal(await p.evaluate(() => JSON.parse(localStorage.getItem('zg-session-config-local')).metronomeBlocks), 3, 'a bad value changes nothing');
+    await p.fill('[data-zg="session-set-blocks"]', '3');
+    await p.fill('[data-zg="session-set-improv"]', '999');
+    await p.click('[data-zg="session-set-save"]');
+    await wait(() => /^Not saved: Improv/.test(document.querySelector('[data-zg="session-set-note"]').textContent));
+    assert.equal(await p.evaluate(() => JSON.parse(localStorage.getItem('zg-session-config-local')).improv), 8, 'a bad improv value changes nothing');
     assert.equal(await p.evaluate(() => window.zg.replica.library.settings.dailySession), undefined, 'the settings event carries no session field (older app versions read it unchanged)');
     await p.click('[data-zg="menu"]');
     await p.click('[data-zg="tab-session"]');
     await wait(() => !document.querySelector('[data-zg="session-home"]').hidden);
-    assert.equal(await text('session-now-title'), 'Metronome · 20 min');
-    assert.equal((await run()).plan.filter((b) => b.module === 'metronome').length, 4);
-    step('session: Settings changes the minutes per module and the metronome blocks; the next session follows them');
+    assert.equal(await text('session-now-title'), 'Metronome · 24 min');
+    assert.equal((await run()).plan.filter((b) => b.module === 'metronome').length, 3);
+    assert.equal((await run()).plan.find((b) => b.module === 'improv').ms, 8 * 60_000);
+    assert.deepEqual(await p.$$eval('[data-zg="session-plan-item"]', (li) => li.map((x) => x.textContent)), ['Metronome · 24 min', 'Ear training · 10 min', 'Improv · 8 min', 'Songwriting · 10 min']);
+    step('session: Settings changes the minutes per module (improv too) and the metronome blocks; the next session follows them');
 
     // 10. The menu reaches every feature (nothing removed, nothing hidden away).
     const via = async (hook, check, arg) => {
@@ -2215,6 +2314,502 @@ try {
     await via('tab-session', () => !document.querySelector('[data-zg="screen-session"]').hidden);
     await ctx.close();
     step('menu: Session, Flashcards, Home, Teach, Record, Songs, Ear training, Goals, Cards, Metronome and Settings are each one tap away');
+  }
+
+  // ------------------------------------------------ fix round 2 (2026-12-08)
+  // Stand-ins for what a headless page cannot show: an AudioContext whose clock is the (fake) page clock, so a
+  // metronome rep really takes the time the test runs for; counts of the cue's chimes (oscillators) and of the
+  // vibrations asked for. `navigator.vibrate` exists here as a recorder; iOS has none (covered in the unit test).
+  const fakeAudio = () => {
+    const node = () => ({ connect(n) { return n ?? this; }, disconnect() {}, start() {}, stop() {} });
+    const param = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} });
+    window.__audio = { contexts: 0, oscillators: 0, vibes: [] };
+    window.AudioContext = class {
+      constructor() { this.state = 'running'; this.sampleRate = 44100; this.destination = node(); this.outputLatency = 0; this.baseLatency = 0; window.__audio.contexts++; }
+      get currentTime() { return performance.now() / 1000; }
+      resume() { return Promise.resolve(); }
+      createGain() { return { ...node(), gain: param() }; }
+      createDynamicsCompressor() { return { ...node(), threshold: param(), ratio: param() }; }
+      createBufferSource() { return { ...node(), buffer: null }; }
+      createBuffer() { return {}; }
+      createOscillator() { window.__audio.oscillators++; return { ...node(), frequency: param(), type: 'sine' }; }
+      decodeAudioData() { return Promise.resolve({ sampleRate: 44100, getChannelData: () => new Float32Array(8) }); }
+      getOutputTimestamp() { return {}; }
+    };
+    Object.defineProperty(navigator, 'vibrate', { configurable: true, value: (p) => (window.__audio.vibes.push(p), true) });
+  };
+  /** A phone-sized device on the app, with the stand-in audio and a fake page clock at 18:00 UTC (not quiet hours by default). */
+  const phone = async (init = undefined) => {
+    const ctx = await browser.newContext({ timezoneId: 'UTC', viewport: { width: 390, height: 844 }, permissions: ['microphone'] });
+    const p = await ctx.newPage();
+    p.on('pageerror', (e) => errors.push(e.message));
+    await p.clock.install({ time: new Date('2026-12-08T18:00:00Z') });
+    await p.addInitScript(fakeAudio);
+    if (init) await p.addInitScript(init);
+    const wait = async (fn, arg) => {
+      for (let i = 0; i < 300; i++) {
+        if (await p.evaluate(fn, arg)) return;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      throw new Error(`timed out waiting for ${fn}`);
+    };
+    const via = async (hook, check, arg) => {
+      await p.click('[data-zg="menu"]');
+      await p.click(`[data-zg="${hook}"]`);
+      if (check) await wait(check, arg);
+    };
+    const open = async () => {
+      await p.goto(url);
+      await p.waitForFunction(() => document.querySelector('[data-zg="status"]').textContent.includes('Ready'));
+      await wait(() => !document.querySelector('[data-zg="screen-session"]').hidden);
+    };
+    const text = (z) => p.textContent(`[data-zg="${z}"]`);
+    return { ctx, p, wait, via, open, text };
+  };
+
+  // ---- Fix 1: the session's minutes and blocks come back after a reload, from the log (not only this device's cache);
+  //      a device that kept them in localStorage before moves them into the log once.
+  {
+    const { ctx, p, wait, via, open, text } = await phone(() => {
+      // A device from before the settings synced: its minutes live only in localStorage.
+      if (location.protocol !== 'about:' && !sessionStorage.getItem('seeded')) {
+        sessionStorage.setItem('seeded', '1');
+        if (location.search === '?migrate') localStorage.setItem('zg-session-config-local', JSON.stringify({ metronome: 15, ear: 6, songwriting: 9, metronomeBlocks: 3 }));
+      }
+    });
+    // 1. A device that had its minutes only in localStorage: they are written to the log once (and its cue stays on).
+    await p.goto(`${url}?migrate`);
+    await p.waitForFunction(() => document.querySelector('[data-zg="status"]').textContent.includes('Ready'));
+    await wait(() => window.zg.replica.library.items.has('ds-config'));
+    assert.deepEqual(await p.evaluate(() => window.zg.replica.library.items.get('ds-config').fields), { metronome: 15, ear: 6, improv: 5, songwriting: 9, metronomeBlocks: 3, cue: true });
+    assert.equal(await p.evaluate(() => window.zg.replica.log.filter((e) => e.type === 'item-set' && e.item.id === 'ds-config').length), 1, 'written once');
+    await p.reload();
+    await p.waitForFunction(() => document.querySelector('[data-zg="status"]').textContent.includes('Ready'));
+    assert.equal(await p.evaluate(() => window.zg.replica.log.filter((e) => e.type === 'item-set' && e.item.id === 'ds-config').length), 1, 'and not again after a reload');
+    assert.equal(await text('session-now-title'), 'Metronome · 15 min', 'the session follows the moved settings');
+    step('session settings: minutes kept only on this device are written to the log once, nothing is lost');
+
+    // 2. Settings: change minutes, blocks and the cue; save; reload: the same values (from the log).
+    await via('menu-settings', () => !document.querySelector('[data-zg="screen-settings"]').hidden);
+    assert.equal(await p.isChecked('[data-zg="session-set-cue"]'), true, 'the cue is on by default');
+    await p.fill('[data-zg="session-set-metronome"]', '12');
+    await p.fill('[data-zg="session-set-blocks"]', '6');
+    await p.fill('[data-zg="session-set-ear"]', '7');
+    await p.fill('[data-zg="session-set-improv"]', '4');
+    await p.fill('[data-zg="session-set-songwriting"]', '5');
+    await p.uncheck('[data-zg="session-set-cue"]');
+    await p.click('[data-zg="session-set-save"]');
+    await wait(() => window.zg.replica.library.items.get('ds-config')?.fields.metronome === 12);
+    assert.match(await text('session-set-note'), /^Saved/);
+    assert.deepEqual(await p.evaluate(() => window.zg.replica.library.items.get('ds-config').fields), { metronome: 12, ear: 7, improv: 4, songwriting: 5, metronomeBlocks: 6, cue: false });
+    assert.equal(await p.evaluate(() => window.zg.replica.library.settings.dailySession), undefined, 'the settings event carries no session field');
+    assert.equal(await p.evaluate(() => window.zg.replica.log.some((e) => e.type === 'settings-set' && JSON.stringify(e).includes('dailySession'))), false);
+    const readForm = () => p.evaluate(() => ['session-set-metronome', 'session-set-blocks', 'session-set-ear', 'session-set-improv', 'session-set-songwriting'].map((h) => document.querySelector(`[data-zg="${h}"]`).value).concat(String(document.querySelector('[data-zg="session-set-cue"]').checked)));
+    await p.reload();
+    await p.waitForFunction(() => document.querySelector('[data-zg="status"]').textContent.includes('Ready'));
+    await via('menu-settings', () => !document.querySelector('[data-zg="screen-settings"]').hidden);
+    assert.deepEqual(await readForm(), ['12', '6', '7', '4', '5', 'false'], 'after a reload: the same values');
+    // Without this device's cache (cleared storage keeps the log in IndexedDB): the log's item is the source.
+    await p.evaluate(() => localStorage.removeItem('zg-session-config-local'));
+    await p.reload();
+    await p.waitForFunction(() => document.querySelector('[data-zg="status"]').textContent.includes('Ready'));
+    await via('menu-settings', () => !document.querySelector('[data-zg="screen-settings"]').hidden);
+    assert.deepEqual(await readForm(), ['12', '6', '7', '4', '5', 'false'], 'with no local cache: still the same, read from the log');
+    // A bad edit changes nothing in the log.
+    const n = await p.evaluate(() => window.zg.replica.log.length);
+    await p.fill('[data-zg="session-set-blocks"]', '0');
+    await p.click('[data-zg="session-set-save"]');
+    await wait(() => /^Not saved/.test(document.querySelector('[data-zg="session-set-note"]').textContent));
+    assert.equal(await p.evaluate(() => window.zg.replica.log.length), n);
+    await ctx.close();
+    step('session settings: minutes, blocks and the cue saved in Settings are back after a reload, even with no local cache; a bad value writes nothing');
+  }
+
+  // ---- Fix 2: the block-change cue (a chime and a short vibration) on the auto-advance only; muted, quiet hours.
+  {
+    const { ctx, p, wait, via, open, text } = await phone();
+    await open();
+    await via('menu-settings', () => !document.querySelector('[data-zg="screen-settings"]').hidden);
+    // Seven one-minute blocks: four metronome, ear training, improv, songwriting.
+    await p.fill('[data-zg="session-set-metronome"]', '4');
+    await p.fill('[data-zg="session-set-blocks"]', '4');
+    await p.fill('[data-zg="session-set-ear"]', '1');
+    await p.fill('[data-zg="session-set-improv"]', '1');
+    await p.fill('[data-zg="session-set-songwriting"]', '1');
+    assert.equal(await p.isChecked('[data-zg="session-set-cue"]'), true, 'the Block-change cue toggle is on by default');
+    await p.click('[data-zg="session-set-save"]');
+    await wait(() => window.zg.replica.library.items.get('ds-config')?.fields.metronome === 4);
+    await via('tab-session', () => !document.querySelector('[data-zg="screen-session"]').hidden && document.querySelector('[data-zg="session-now-title"]').textContent === 'Metronome · 4 min');
+    const cues = () => p.evaluate(() => window.zg.session.cues);
+    const audio = () => p.evaluate(() => window.__audio);
+    assert.deepEqual(await cues(), []);
+    const base = (await audio()).contexts;
+    await p.click('[data-zg="session-start"]');
+    await wait(() => window.zg.session.current().started);
+    assert.equal((await audio()).contexts, base + 1, 'the Start tap makes the cue\'s AudioContext (browsers need a gesture)');
+    // 1. A block ends by itself: one cue, a chime and the vibration.
+    await p.clock.runFor(60_000);
+    await wait(() => window.zg.session.current().index === 1);
+    assert.deepEqual(await cues(), [{ sound: true, vibrate: true }], 'once per block change');
+    assert.deepEqual(await audio(), { contexts: base + 1, oscillators: 2, vibes: [[120, 80, 120]] }, 'a two-tone chime on the one context, and the buzz');
+    // 2. A tap on Skip is the person's own: no cue.
+    await p.click('[data-zg="session-skip"]');
+    await wait(() => window.zg.session.current().index === 2);
+    assert.equal((await cues()).length, 1, 'Skip gives no cue');
+    assert.deepEqual((await audio()).vibes, [[120, 80, 120]]);
+    // 3. Auto again: a second cue, still one context.
+    await p.clock.runFor(60_000);
+    await wait(() => window.zg.session.current().index === 3);
+    assert.equal((await cues()).length, 2);
+    assert.deepEqual(await audio(), { contexts: base + 1, oscillators: 4, vibes: [[120, 80, 120], [120, 80, 120]] }, 'a second chime on the same context');
+    // 4. The click playing when the block ends is stopped first, then the cue.
+    await p.click('[data-zg="session-click"]');
+    await wait(() => document.querySelector('[data-zg="session-click"]').getAttribute('aria-pressed') === 'true');
+    await p.clock.runFor(60_000);
+    await wait(() => window.zg.session.current().index === 4);
+    assert.equal(await p.getAttribute('[data-zg="session-click"]', 'aria-pressed'), 'false', 'the click stops when the block ends');
+    assert.equal((await cues()).length, 3, 'and the cue plays');
+    // 5. Muted in Settings: the next change is silent and still.
+    await via('menu-settings', () => !document.querySelector('[data-zg="screen-settings"]').hidden);
+    await p.uncheck('[data-zg="session-set-cue"]');
+    await p.click('[data-zg="session-set-save"]');
+    await wait(() => window.zg.replica.library.items.get('ds-config')?.fields.cue === false);
+    const before = await audio();
+    await p.clock.runFor(60_000);
+    await wait(() => window.zg.session.current().index === 5);
+    assert.equal((await cues()).length, 3, 'muted: no cue');
+    assert.deepEqual(await audio(), before, 'muted: no chime, no vibration');
+    // 6. Quiet hours (the cue is back on): no sound, a short vibration only.
+    await p.check('[data-zg="session-set-cue"]');
+    await p.click('[data-zg="session-set-save"]');
+    await wait(() => window.zg.replica.library.items.get('ds-config')?.fields.cue === true);
+    await p.fill('[data-zg="quiet-start"]', '17:00');
+    await p.fill('[data-zg="quiet-end"]', '23:00');
+    await p.click('[data-zg="save-quiet"]');
+    await wait(() => window.zg.replica.library.settings.quietHours.start === '17:00');
+    const loud = (await audio()).oscillators;
+    await p.clock.runFor(60_000);
+    await wait(() => window.zg.session.current().index === 6);
+    assert.deepEqual((await cues()).at(-1), { sound: false, vibrate: true });
+    assert.equal((await audio()).oscillators, loud, 'quiet hours: no chime');
+    assert.deepEqual((await audio()).vibes.at(-1), [80], 'a short vibration only');
+    assert.equal((await cues()).length, 4);
+    assert.equal(await p.evaluate(() => document.querySelector('[data-zg="session-player"]').dataset.module), 'songwriting', 'improv to songwriting was a block change with its cue');
+    // 7. The last block ends: a cue too (still quiet hours: a short vibration), and the session is done.
+    await p.clock.runFor(60_000);
+    await wait(() => window.zg.session.current().index === 7);
+    assert.equal((await cues()).length, 5, 'one cue per automatic block change (the skip and the muted change gave none)');
+    await via('tab-session', () => !document.querySelector('[data-zg="session-done"]').hidden);
+    await ctx.close();
+    step('session cue: a chime and a vibration once per auto-advance (not on Skip), the click stops first, muted gives nothing, quiet hours give a short vibration and no sound; one AudioContext made at the Start tap');
+  }
+
+  // A phone with no vibration (iOS Safari) and no AudioContext at all: the session still advances, no error.
+  {
+    const { ctx, p, wait, via, open } = await phone(() => {
+      Object.defineProperty(navigator, 'vibrate', { configurable: true, value: undefined });
+      window.AudioContext = undefined;
+    });
+    await open();
+    await via('menu-settings', () => !document.querySelector('[data-zg="screen-settings"]').hidden);
+    await p.fill('[data-zg="session-set-metronome"]', '2');
+    await p.fill('[data-zg="session-set-blocks"]', '2');
+    await p.click('[data-zg="session-set-save"]');
+    await wait(() => window.zg.replica.library.items.get('ds-config')?.fields.metronome === 2);
+    await via('tab-session', () => !document.querySelector('[data-zg="screen-session"]').hidden);
+    await p.click('[data-zg="session-start"]');
+    await wait(() => window.zg.session.current().started);
+    await p.clock.runFor(60_000);
+    await wait(() => window.zg.session.current().index === 1);
+    assert.equal((await p.evaluate(() => window.zg.session.cues)).length, 1, 'the cue was decided; nothing to play it with, and nothing broke');
+    await ctx.close();
+    step('session cue: with no vibration and no audio API the block still changes, no error');
+  }
+
+  // ---- Fix 3: Clean reps are really logged, three clean reps at a tempo suggest +5 BPM, a Sloppy rep does not count.
+  {
+    const { ctx, p, wait, text, open } = await phone();
+    await open();
+    await p.click('[data-zg="session-start"]');
+    await wait(() => window.zg.session.current().started);
+    // A steady click holds one tempo (a ramp or a ladder rep logs the tempo it reached); re-roll until the first block is steady.
+    for (let i = 0; i < 60; i++) {
+      if (await p.evaluate(() => window.zg.session.current().draws['metronome-1'].mode === 'steady')) break;
+      const before = await p.evaluate(() => window.zg.session.current().draws['metronome-1'].text);
+      await p.click('[data-zg="session-reroll"]');
+      await wait((t) => window.zg.session.current().draws['metronome-1'].text !== t, before);
+    }
+    const workout = await p.evaluate(() => window.zg.session.current().draws['metronome-1'].suggestion.workout);
+    assert.equal(await p.evaluate(() => window.zg.session.current().draws['metronome-1'].mode), 'steady');
+    const cardId = `mx-session-${workout}-c`;
+    assert.match(await text('session-detail'), /^Steady click · 80 BPM$/);
+    const reps = () => p.evaluate((id) => window.zg.replica.log.filter((e) => e.type === 'review' && e.cardId === id).map((e) => ({ rating: e.rating, ...e.details })), cardId);
+    /** One rep, like a person: start the click, play (the page clock runs), tap Clean or Sloppy. */
+    const rep = async (verdict) => {
+      const n = (await reps()).length;
+      await p.click('[data-zg="session-click"]');
+      await wait(() => document.querySelector('[data-zg="session-click"]').getAttribute('aria-pressed') === 'true');
+      await p.clock.runFor(8000);
+      await p.click(`[data-zg="session-${verdict}"]`);
+      await wait(([id, k]) => window.zg.replica.log.filter((e) => e.type === 'review' && e.cardId === id).length === k + 1, [cardId, n]);
+      await wait(() => document.querySelector('[data-zg="session-click"]').getAttribute('aria-pressed') === 'false'); // the rep stops the click
+    };
+    /** The card's note (and detail line) change after the log write: wait for them, then assert. */
+    const noteIs = async (re) => {
+      await wait((src) => new RegExp(src).test(document.querySelector('[data-zg="session-note"]').textContent), re.source);
+      assert.match(await text('session-note'), re);
+    };
+    const detailIs = async (re) => {
+      await wait((src) => new RegExp(src).test(document.querySelector('[data-zg="session-detail"]').textContent), re.source);
+      assert.match(await text('session-detail'), re);
+    };
+    // Nothing is logged without a rep.
+    await p.click('[data-zg="session-clean"]');
+    await wait(() => /Start the click/.test(document.querySelector('[data-zg="session-note"]').textContent));
+    assert.deepEqual(await reps(), []);
+    // A Sloppy rep is logged, but is not one of the three.
+    await rep('sloppy');
+    await noteIs(/^Logged 80 BPM \(sloppy\)\. No clean rep yet on this workout/);
+    // Three Clean reps at 80 on the same workout.
+    await rep('clean');
+    await noteIs(/^Logged 80 BPM \(clean\)\. Best clean 80 BPM · 1 of 3 clean reps there\.$/);
+    await rep('clean');
+    await noteIs(/Best clean 80 BPM · 2 of 3 clean reps there\.$/); // the Sloppy rep did not count: two cleans are two of three
+    await detailIs(/^Steady click · 80 BPM$/); // still 80 until the third
+    await rep('clean');
+    await noteIs(/^Logged 80 BPM \(clean\)\. Best clean 80 BPM, 3 clean reps there: try 85 BPM\.$/); // the +5 BPM suggestion shows on the card
+    await detailIs(/^Steady click · 85 BPM$/); // and the card now says 85
+    // Through the module contract: reviews on the workout's own card, with the clean flag and the tempo, written by the metronome module.
+    const logged = await reps();
+    assert.deepEqual(logged.map((r) => [r.rating, r.clean, r.tempo, r.workout, r.startTempo]), [['again', false, 80, 'steady', 80], ['good', true, 80, 'steady', 80], ['good', true, 80, 'steady', 80], ['good', true, 80, 'steady', 80]]);
+    assert.ok(logged.every((r) => r.bars >= 1));
+    assert.equal(await p.evaluate((id) => window.zg.replica.library.items.get(window.zg.replica.library.cards.get(id).itemId).module, cardId), 'metronome');
+    // The next rep of that workout starts at 85 (the click's own starting tempo is what is logged).
+    await rep('clean');
+    const last = (await reps()).at(-1);
+    assert.deepEqual([last.tempo, last.startTempo], [85, 85], 'the next rep of that workout starts at 85');
+    await noteIs(/Best clean 85 BPM · 1 of 3 clean reps there\.$/);
+    await ctx.close();
+    step('session: three Clean reps at 80 on one workout are logged through the metronome module (clean flag, tempo), a Sloppy rep does not count, the card then says +5 BPM (85), and the next rep starts at 85');
+  }
+
+  // ---- Fix 4 (Chromium): the safe areas are custom properties; with a notch (top 47, bottom 34) nothing of the session sits in them.
+  {
+    const { ctx, p, wait, text, open } = await phone();
+    await open();
+    await p.addStyleTag({ content: ':root { --zg-safe-top: 47px; --zg-safe-bottom: 34px; }' });
+    const clear = async (label, hooks) => {
+      await p.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => null))));
+      const m = await p.evaluate((hs) => {
+        const out = { H: innerHeight, doc: document.documentElement.scrollHeight, boxes: [] };
+        for (const h of hs) for (const el of document.querySelectorAll(`[data-zg="${h}"]`)) {
+          if (el.hidden || el.getClientRects().length === 0) continue;
+          const b = el.getBoundingClientRect();
+          out.boxes.push([h, b.top, b.bottom]);
+        }
+        return out;
+      }, hooks);
+      assert.ok(m.doc <= m.H, `${label}: the page does not scroll (${m.doc} > ${m.H})`);
+      assert.ok(m.boxes.length >= hooks.length - 1, `${label}: the elements are there`);
+      for (const [h, top, bottom] of m.boxes) {
+        assert.ok(top >= 47 - 0.5, `${label}: ${h} is below the notch (top ${Math.round(top)})`);
+        assert.ok(bottom <= m.H - 34 + 0.5, `${label}: ${h} is above the home indicator (bottom ${Math.round(bottom)} of ${m.H})`);
+      }
+    };
+    await clear('session home', ['menu', 'session-day', 'session-now', 'session-plan', 'session-start']);
+    await p.click('[data-zg="session-start"]');
+    await wait(() => !document.querySelector('[data-zg="session-player"]').hidden);
+    await clear('session player', ['menu', 'session-progress', 'session-kind', 'session-title', 'session-detail', 'session-actions', 'session-next', 'session-controls', 'session-timer']);
+    const t = await p.evaluate(() => document.querySelector('[data-zg="session-timer"]').getBoundingClientRect().bottom);
+    assert.ok(t <= 844 - 34 + 0.5, 'the timer is above the home indicator');
+    // The ear, improv and songwriting blocks too (skip to each).
+    const full = ['menu', 'session-progress', 'session-kind', 'session-title', 'session-detail', 'session-actions', 'session-next', 'session-controls', 'session-timer'];
+    for (const [module, hooks] of [['ear', full], ['improv', full], ['songwriting', ['menu', 'session-progress', 'session-title', 'session-next', 'session-controls', 'session-timer']]]) {
+      while ((await p.evaluate(() => document.querySelector('[data-zg="session-player"]').dataset.module)) !== module) {
+        const at = await p.evaluate(() => window.zg.session.current().index);
+        await p.click('[data-zg="session-skip"]');
+        await wait((i) => window.zg.session.current().index === i + 1, at);
+      }
+      await clear(`session ${module} block`, hooks);
+    }
+    await ctx.close();
+    step('session: with a notch (safe areas 47 and 34 through the custom properties) the menu, kind, title, timer and controls stay clear of both, and the page does not scroll');
+  }
+
+  // ---- Fix 5: the flashcards sheet.
+  {
+    const { ctx, p, wait, via, text } = await phone();
+    await p.goto(url);
+    await p.waitForFunction(() => document.querySelector('[data-zg="status"]').textContent.includes('Ready'));
+    await wait(() => !document.querySelector('[data-zg="screen-session"]').hidden);
+    const open = (n) => p.evaluate((x) => document.querySelector(`[data-zg="sheet-${x}"]`).open, n);
+    const screenShown = (s) => wait((x) => !document.querySelector(`[data-zg="screen-${x}"]`).hidden, s);
+
+    // (a) The longest explanation in the course: Next stays in view, the explanation scrolls inside the card.
+    await via('menu-flashcards', () => document.querySelector('[data-zg="sheet-review"]').open);
+    const longest = await p.evaluate(() => {
+      let best = null;
+      for (const id of window.zg.replica.library.cards.keys()) {
+        const c = window.zg.theory.content(id);
+        if (c?.type !== 'mc') continue;
+        const len = `✗ The answer: ${c.answer}. ${c.why}`.length;
+        if (!best || len > best.len) best = { id, len };
+      }
+      return best;
+    });
+    assert.ok(longest && longest.len > 150, `a long explanation was found (${longest?.len})`);
+    await p.evaluate((id) => window.zg.theory.ui.showCard(id, false, () => Date.now(), 'review'), longest.id);
+    await wait((id) => document.querySelector('[data-zg="review-card"]').dataset.card === id, longest.id);
+    const wrong = await p.evaluate((id) => window.zg.theory.content(id).wrong[0], longest.id);
+    await p.evaluate((w) => [...document.querySelectorAll('[data-zg="review-choice"]')].find((b) => b.textContent === w).click(), wrong);
+    await wait(() => !document.querySelector('[data-zg="review-next"]').hidden);
+    // The sheet slides in and the card eases in on their own clocks: measure once those have settled.
+    const settled = () => p.evaluate(() => Promise.all(document.getAnimations().map((x) => x.finished.catch(() => null))));
+    const inView = async (hook) => { await settled(); return p.evaluate((h) => {
+      const b = document.querySelector(`[data-zg="${h}"]`).getBoundingClientRect();
+      return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, W: innerWidth, H: innerHeight };
+    }, hook); };
+    const fully = async (hook, label) => {
+      const b = await inView(hook);
+      assert.ok(b.top >= 0 && b.bottom <= b.H && b.left >= 0 && b.right <= b.W, `${label}: ${hook} is fully inside the viewport (${JSON.stringify(b)})`);
+    };
+    await fully('review-next', 'longest explanation');
+    assert.ok((await text('review-feedback')).length >= longest.len - 2, 'the whole explanation is there');
+    // Stress: far longer than any card in the course. The card scrolls inside; Next (and Read in Chapter) stay in view; the page does not scroll.
+    await p.evaluate(() => { const f = document.querySelector('[data-zg="review-feedback"]'); f.textContent = f.textContent + (' More explanation, line after line of it.').repeat(120); });
+    const m = await p.evaluate(() => {
+      const card = document.querySelector('[data-zg="review-card"]');
+      const before = card.scrollTop;
+      card.scrollTop = card.scrollHeight;
+      return { scrolls: card.scrollHeight > card.clientHeight + 50, atEnd: card.scrollTop > before, page: getComputedStyle(document.documentElement).overflow, bodyY: window.scrollY };
+    });
+    assert.ok(m.scrolls && m.atEnd, 'the explanation scrolls inside the card');
+    assert.deepEqual([m.page, m.bodyY], ['hidden', 0], 'the page itself does not scroll');
+    await fully('review-next', 'very long explanation, scrolled to the end');
+    await p.evaluate(() => (document.querySelector('[data-zg="review-card"]').scrollTop = 0));
+    await fully('review-next', 'very long explanation, scrolled to the top');
+    await fully('review-read', 'Read in Chapter');
+    // Unanswered card: Show answer / the choices; and a Q/A card's rating buttons are pinned the same way.
+    await p.click('[data-zg="review-next"]');
+    await wait(() => document.querySelector('[data-zg="review-next"]').hidden);
+    step('flashcards (a): with the longest explanation in the course (and a far longer one) Next stays fully in view at 390x844; the explanation scrolls inside the card');
+
+    // (b) The menu is reachable while the flashcards are open; choosing an entry closes the sheet and goes there.
+    assert.equal(await open('review'), true);
+    await p.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => null)))); // the sheet has slid in
+    const menuBox = await p.locator('[data-zg="menu"]').boundingBox();
+    const sheetBox = await p.locator('[data-zg="sheet-review"]').boundingBox();
+    assert.ok(menuBox.y + menuBox.height <= sheetBox.y + 0.5, `the sheet starts below the menu button (${menuBox.y + menuBox.height} vs ${sheetBox.y})`);
+    assert.ok(Math.abs(sheetBox.y + sheetBox.height - 844) <= 1, 'and reaches the bottom of the screen');
+    assert.equal(await p.evaluate(() => { const b = document.querySelector('[data-zg="menu"]').getBoundingClientRect(); const e = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return !!e && document.querySelector('[data-zg="menu"]').contains(e); }), true, 'the menu button is what is under the finger');
+    assert.equal(await p.evaluate(() => [document.querySelector('[data-zg="screens"]').inert, document.documentElement.hasAttribute('data-modeless')]).then(String), 'true,true', 'the page behind is inert and does not scroll');
+    await p.click('[data-zg="menu"]');
+    assert.equal(await p.getAttribute('[data-zg="menu"]', 'aria-expanded'), 'true');
+    assert.equal(await p.isVisible('[data-zg="tab-songs"]'), true, 'the list is open over the sheet');
+    assert.equal(await open('review'), true, 'opening the menu does not close the sheet');
+    // Escape closes the menu first, then the sheet.
+    await p.keyboard.press('Escape');
+    assert.equal(await p.getAttribute('[data-zg="menu"]', 'aria-expanded'), 'false');
+    assert.equal(await open('review'), true, 'Escape closes the menu first');
+    await p.keyboard.press('Escape');
+    await wait(() => !document.querySelector('[data-zg="sheet-review"]').open);
+    await wait(() => !document.querySelector('[data-zg="screens"]').inert && !document.documentElement.hasAttribute('data-modeless')); // closed: the page is live again
+    // The × still works.
+    await p.click('[data-zg="menu"]');
+    await p.click('[data-zg="menu-flashcards"]');
+    await wait(() => document.querySelector('[data-zg="sheet-review"]').open);
+    await p.click('[data-zg="close-review"]');
+    await wait(() => !document.querySelector('[data-zg="sheet-review"]').open);
+    // Choosing an entry from the menu with the flashcards open: the sheet closes and the screen opens, no × first.
+    await p.click('[data-zg="menu"]');
+    await p.click('[data-zg="menu-flashcards"]');
+    await wait(() => document.querySelector('[data-zg="sheet-review"]').open);
+    await p.click('[data-zg="menu"]');
+    await p.click('[data-zg="tab-songs"]');
+    await screenShown('songs');
+    assert.equal(await open('review'), false, 'the flashcards closed behind the choice');
+    assert.equal(new URL(p.url()).hash, '#/songs');
+    // The screen already showing: Home's own entry with the flashcards open closes the sheet and stays on Home.
+    await via('menu-flashcards', () => document.querySelector('[data-zg="sheet-review"]').open);
+    await p.click('[data-zg="menu"]');
+    await p.click('[data-zg="tab-today"]');
+    await wait(() => !document.querySelector('[data-zg="sheet-review"]').open && !document.querySelector('[data-zg="screen-today"]').hidden);
+    await p.click('[data-zg="menu"]');
+    await p.click('[data-zg="menu-flashcards"]');
+    await wait(() => document.querySelector('[data-zg="sheet-review"]').open);
+    await p.click('[data-zg="menu"]');
+    await p.click('[data-zg="tab-today"]');
+    await wait(() => !document.querySelector('[data-zg="sheet-review"]').open);
+    assert.equal(new URL(p.url()).hash, '#/today', 'Home chosen from Home with the flashcards open: sheet closed, still Home');
+    step('flashcards (b): the menu button stays above the open sheet (no × first); a menu entry closes the sheet and goes there; Escape closes the menu, then the sheet; the page behind is inert');
+
+    await ctx.close();
+  }
+  {
+    // A fresh phone: (a) and (b) rated other cards, which would also be due after the clock jump below.
+    const { ctx, p, wait, via, text } = await phone();
+    await p.goto(url);
+    await p.waitForFunction(() => document.querySelector('[data-zg="status"]').textContent.includes('Ready'));
+    await wait(() => !document.querySelector('[data-zg="screen-session"]').hidden);
+    // (c) The Due/New label describes the card on screen while its result is held.
+    //     A card reviewed days ago is Due now; the next card in line is New. The label must stay "Due" until Next.
+    await p.evaluate(() => (location.hash = '#/session'));
+    await wait(() => !document.querySelector('[data-zg="screen-session"]').hidden);
+    const qaId = await p.evaluate(async () => {
+      const id = [...window.zg.replica.library.cards.keys()].find((k) => { const c = window.zg.theory.content(k); return c?.type === 'qa' && (c.lesson ?? 99) <= 3; });
+      await window.zg.theory.host.reportRep(id, 'good', 4000);
+      return id;
+    });
+    assert.ok(qaId, 'a Q/A card in the first lessons');
+    await p.clock.setSystemTime(new Date('2026-12-20T18:00:00Z'));
+    await via('menu-flashcards', () => document.querySelector('[data-zg="sheet-review"]').open);
+    await wait((id) => document.querySelector('[data-zg="review-card"]').dataset.card === id, qaId);
+    assert.equal(await text('review-kind'), 'Due');
+    await p.click('[data-zg="review-reveal"]');
+    await p.click('[data-zg="review-r-again"]');
+    await wait(() => !document.querySelector('[data-zg="review-next"]').hidden);
+    assert.equal(await p.getAttribute('[data-zg="review-card"]', 'data-card'), qaId, 'the held result is on its own card');
+    assert.equal(await text('review-kind'), 'Due', 'the label still says Due: it describes the card on screen, not the next one');
+    assert.equal(await p.getAttribute('[data-zg="review-kind"]', 'data-kind'), 'due');
+    // A periodic redraw (every 30 s) must not change it either.
+    await p.clock.runFor(31_000);
+    assert.equal(await text('review-kind'), 'Due');
+    assert.equal(await p.getAttribute('[data-zg="review-card"]', 'data-card'), qaId);
+    await p.click('[data-zg="review-next"]');
+    await wait((id) => { const c = document.querySelector('[data-zg="review-card"]').dataset.card; return c && c !== id; }, qaId);
+    assert.equal(await text('review-kind'), 'New', 'after Next the label is the next card\'s');
+    await p.click('[data-zg="close-review"]');
+    step('flashcards (c): while a result is held the Due/New label stays the card on screen\'s (also across a redraw); after Next it is the next card\'s');
+    await ctx.close();
+  }
+
+  // (d) "Let's practise" on Goals goes to Home first, then the choice opens there.
+  {
+    const { ctx, p, wait, via } = await phone();
+    await p.goto(url);
+    await p.waitForFunction(() => document.querySelector('[data-zg="status"]').textContent.includes('Ready'));
+    await wait(() => !document.querySelector('[data-zg="screen-session"]').hidden);
+    await via('tab-goals', () => document.querySelector('[data-zg="sheet-goal-new"]').open);
+    await p.fill('[data-zg="goal-what"]', 'Open mic');
+    await p.fill('[data-zg="goal-why"]', 'Play three songs in front of people');
+    await p.fill('[data-zg="goal-deadline"]', '2027-01-20');
+    await p.fill('[data-zg="goal-tasks"]', '10 min on the opener');
+    await p.click('[data-zg="goal-save"]');
+    await wait(() => !document.querySelector('[data-zg="sheet-goal-new"]').open && document.querySelectorAll('[data-zg="goals-list"] [data-zg="goal"]').length === 1);
+    await via('tab-session', () => !document.querySelector('[data-zg="screen-session"]').hidden);
+    await via('tab-goals', () => location.hash === '#/goals' && document.querySelector('[data-zg="sheet-goal-open"]').open);
+    await p.click('[data-zg="goal-open-next"]');
+    await wait(() => location.hash === '#/today' && document.querySelector('[data-zg="sheet-practice-choice"]').open);
+    assert.deepEqual(await p.evaluate(() => [document.querySelector('[data-zg="screen-goals"]').hidden, document.querySelector('[data-zg="screen-today"]').hidden, document.querySelector('[data-zg="sheet-goal-open"]').open]), [true, false, false], 'on Home, with Goals and its popup gone');
+    // The practice opens over Home; closing it lands on Home, not back on Goals.
+    await p.click('[data-zg="choose-with"]');
+    await wait(() => document.querySelector('[data-zg="sheet-practice"]').open);
+    assert.equal(new URL(p.url()).hash, '#/today');
+    await p.click('[data-zg="close-practice"]');
+    await wait(() => !document.querySelector('[data-zg="sheet-practice"]').open);
+    assert.deepEqual(await p.evaluate(() => [location.hash, document.querySelector('[data-zg="screen-goals"]').hidden, document.querySelector('[data-zg="screen-today"]').hidden]), ['#/today', true, false], 'closing the practice leaves you on Home');
+    await ctx.close();
+    step('goals (d): Let\'s practise goes to Home first (the goal-led practice is Home\'s), the choice opens there, and closing the practice leaves you on Home');
   }
 
   assert.deepEqual(errors, []);

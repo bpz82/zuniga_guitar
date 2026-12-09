@@ -1,7 +1,8 @@
 /**
  * The daily session (Blake Zuniga, 2026-12-08): 45 minutes of hands-on guitar,
- * no flashcards. Metronome work (25 min, split into sub-blocks, each its own
- * random draw), ear training (10 min) and songwriting (10 min). Opening the
+ * no flashcards. Metronome work (20 min, split into 4 sub-blocks, each its own
+ * random draw), ear training (10 min), improv (5 min) and songwriting (10 min,
+ * a plain timer: Blake writes on his own). Opening the
  * app shows it; one tap starts it; each block's timer runs on the wall clock
  * and the next block starts by itself when one ends.
  *
@@ -11,10 +12,12 @@
  * to the log as the existing `played` event (segmentRecord): no new event type,
  * no goal needed, and older app versions read it unchanged.
  *
- * Every module has randomized options with a re-roll that never repeats the
- * draw just shown: the metronome's workout + key (randomMetronome) plus a click
- * mode (randomClickMode), the ear randomizer (randomEar), and one of the 20
- * songwriting prompts (randomPrompt).
+ * The metronome, ear and improv blocks have randomized options with a re-roll
+ * that never repeats the draw just shown: the metronome's workout + key
+ * (randomMetronome) plus a click mode (randomClickMode), the ear randomizer
+ * (randomEar), and the improv randomizer (randomImprov: acoustic or electric and
+ * 1 to 6 chords). The songwriting block has no draw (round 3: a timer only);
+ * randomPrompt and the 20 prompts stay for the older Home and goal flows.
  */
 import { addDays, practiceDay } from './day.ts';
 import type { DayStart, EventBody } from './model.ts';
@@ -26,6 +29,8 @@ import { MAX_BPM, MIN_BPM, WORKOUTS } from './modules/metronome/core.ts';
 import type { MetronomeConfig, Workout } from './modules/metronome/core.ts';
 import { KEYS, METRONOME_WORKOUTS, metronomeSuggestion, randomMetronome } from './modules/metronome/randomizer.ts';
 import type { MetronomeSuggestion, WorkoutId } from './modules/metronome/randomizer.ts';
+import { randomImprov, improvSuggestion, IMPROV_CHORDS, IMPROV_GUITARS } from './modules/recorder/randomizer.ts';
+import type { ImprovSuggestion } from './modules/recorder/randomizer.ts';
 import { randomEar, suggestionOf as earSuggestion, EAR_GUITARS, EAR_SOURCES } from './modules/ear/randomizer.ts';
 import type { EarSuggestion } from './modules/ear/randomizer.ts';
 import { PROMPTS } from './modules/songwriting/prompts.ts';
@@ -36,54 +41,98 @@ const MIN = 60_000;
 // ------------------------------------------------------------- settings --
 
 /**
- * Minutes per module (0 leaves a module out) and how many blocks the metronome's minutes split into.
- * Kept on the device (localStorage), NOT in the settings event: validate.ts rejects unknown fields, so a
- * new settings field would make every older app version set the whole settings event aside.
+ * Minutes per module (0 leaves a module out), how many blocks the metronome's minutes split into, and whether a
+ * block change gives a cue (sound and vibration). Saved as ONE module item written through the module contract
+ * (src/modules/session-config.ts), so it syncs across devices and older app versions accept it and ignore it.
+ * NOT a settings-event field (validate.ts rejects unknown fields: every older build would set the whole settings
+ * event aside) and NOT a new event type (rejected the same way). localStorage only caches it.
  */
 export interface SessionConfig {
   readonly metronome: number;
   readonly ear: number;
+  /** Added in round 3; an item saved without it reads as 5. */
+  readonly improv: number;
   readonly songwriting: number;
   readonly metronomeBlocks: number;
+  /** The block-change cue (a chime and a short vibration). False mutes it. */
+  readonly cue: boolean;
 }
 
-/** Blake's defaults: 25 + 10 + 10 = 45 minutes, the metronome in 5 blocks of 5. */
-export const DEFAULT_SESSION: SessionConfig = Object.freeze({ metronome: 25, ear: 10, songwriting: 10, metronomeBlocks: 5 });
+/**
+ * Blake's defaults (round 3): 20 + 10 + 5 + 10 = 45 minutes, the metronome in 4 blocks of 5, the cue on. A config saved
+ * earlier (25 minutes in 5 blocks, no improv) is a saved setting, not a default: it reads as saved, with improv at 5.
+ */
+export const DEFAULT_SESSION: SessionConfig = Object.freeze({ metronome: 20, ear: 10, improv: 5, songwriting: 10, metronomeBlocks: 4, cue: true });
 
-/** What the settings accept (0 minutes leaves a module out of the session). Mirrored in validate.ts. */
+/** What the settings accept (0 minutes leaves a module out of the session). */
 export const SESSION_LIMITS = Object.freeze({ minutes: Object.freeze({ min: 0, max: 240 }), blocks: Object.freeze({ min: 1, max: 12 }) });
 
-/** The session as the user set it, or the defaults. `stored` is whatever the device kept (anything unreadable gives the defaults). */
+/**
+ * The session as the user set it, or the defaults. `stored` is whatever the device or the log item kept (anything
+ * unreadable or out of range gives the defaults). A config saved before the cue existed has no `cue`: it is on; one
+ * saved before the improv block existed has no `improv`: it is DEFAULT_SESSION.improv minutes (its other values stay).
+ */
 export function sessionConfig(stored: unknown): SessionConfig {
   if (typeof stored !== 'object' || stored === null) return DEFAULT_SESSION;
   const o = stored as Record<string, unknown>;
-  const c = checkSessionConfig({ metronome: o.metronome, ear: o.ear, songwriting: o.songwriting, metronomeBlocks: o.metronomeBlocks });
+  const c = checkSessionConfig({ metronome: o.metronome, ear: o.ear, improv: o.improv, songwriting: o.songwriting, metronomeBlocks: o.metronomeBlocks, cue: o.cue });
   return c.ok ? c.value : DEFAULT_SESSION;
 }
 
 const isInt = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
 
-/** Checks a session edit from the Settings form; a friendly error instead of a refused event. */
-export function checkSessionConfig(input: { readonly [K in keyof SessionConfig]: unknown }): Validation<SessionConfig> {
+/** Checks a session edit from the Settings form; a friendly error instead of a refused event. `cue` left out means on, `improv` left out means 5 (an item saved before the improv block). */
+export function checkSessionConfig(input: { readonly [K in Exclude<keyof SessionConfig, 'cue' | 'improv'>]: unknown } & { readonly cue?: unknown; readonly improv?: unknown }): Validation<SessionConfig> {
   const { min, max } = SESSION_LIMITS.minutes;
   for (const k of ['metronome', 'ear', 'songwriting'] as const) {
     if (!isInt(input[k], min, max)) return { ok: false, error: `${MODULE_LABEL[k]}: whole minutes from ${min} to ${max}` };
   }
+  const improv = input.improv === undefined ? DEFAULT_SESSION.improv : input.improv;
+  if (!isInt(improv, min, max)) return { ok: false, error: `${MODULE_LABEL.improv}: whole minutes from ${min} to ${max}` };
   const b = SESSION_LIMITS.blocks;
   if (!isInt(input.metronomeBlocks, b.min, b.max)) return { ok: false, error: `Metronome blocks: a whole number from ${b.min} to ${b.max}` };
-  const c = input as SessionConfig;
-  if (c.metronome + c.ear + c.songwriting < 1) return { ok: false, error: 'The session needs at least one minute' };
-  return { ok: true, value: { metronome: c.metronome, ear: c.ear, songwriting: c.songwriting, metronomeBlocks: c.metronomeBlocks } };
+  if (input.cue !== undefined && typeof input.cue !== 'boolean') return { ok: false, error: 'Block-change cue: on or off' };
+  const c = input as { metronome: number; ear: number; songwriting: number; metronomeBlocks: number };
+  if (c.metronome + c.ear + improv + c.songwriting < 1) return { ok: false, error: 'The session needs at least one minute' };
+  return { ok: true, value: { metronome: c.metronome, ear: c.ear, improv, songwriting: c.songwriting, metronomeBlocks: c.metronomeBlocks, cue: input.cue ?? true } };
+}
+
+// ------------------------------------------------------------------ cue --
+
+/** A block that ended longer ago than this (the page was asleep) gets no cue: it would only startle. */
+export const CUE_LATE_MS = 5000;
+
+/** What a block change does: play the chime, and/or vibrate (only where the device can). */
+export interface CueDecision {
+  readonly sound: boolean;
+  readonly vibrate: boolean;
+}
+
+/**
+ * The cue for a block that changed by itself (the auto-advance; a tap on Skip or Back gets none: the person just
+ * touched the phone). Pure: the caller says whether the cue is on, whether it is quiet hours, how long ago the block
+ * ended and whether the page is on screen.
+ *  - Off: nothing. A page not on screen, or a block that ended more than CUE_LATE_MS ago: nothing.
+ *  - Quiet hours: the quieter option, no sound, a short vibration only.
+ *  - Otherwise: the chime and the vibration.
+ */
+export function blockCue(o: { readonly enabled: boolean; readonly quiet: boolean; readonly lateMs: number; readonly visible: boolean }): CueDecision | null {
+  if (!o.enabled || !o.visible || o.lateMs > CUE_LATE_MS) return null;
+  return { sound: !o.quiet, vibrate: true };
 }
 
 // ----------------------------------------------------------------- plan --
 
-export type SessionModule = 'metronome' | 'ear' | 'songwriting';
-export const SESSION_MODULES: readonly SessionModule[] = Object.freeze(['metronome', 'ear', 'songwriting'] as const);
-export const MODULE_LABEL: Readonly<Record<SessionModule, string>> = Object.freeze({ metronome: 'Metronome', ear: 'Ear training', songwriting: 'Songwriting' });
+/** What the plan needs of the config: the minutes and the blocks (not the cue). */
+export type SessionPlanConfig = Omit<SessionConfig, 'cue'>;
+
+export type SessionModule = 'metronome' | 'ear' | 'improv' | 'songwriting';
+/** The session's order. */
+export const SESSION_MODULES: readonly SessionModule[] = Object.freeze(['metronome', 'ear', 'improv', 'songwriting'] as const);
+export const MODULE_LABEL: Readonly<Record<SessionModule, string>> = Object.freeze({ metronome: 'Metronome', ear: 'Ear training', improv: 'Improv', songwriting: 'Songwriting' });
 
 export interface PlanBlock {
-  /** "metronome-1" … "metronome-5", "ear", "songwriting". Stable within a run. */
+  /** "metronome-1" … "metronome-N", "ear", "improv", "songwriting". Stable within a run. */
   readonly id: string;
   readonly module: SessionModule;
   /** 1-based part of its module, and how many parts the module has. */
@@ -95,9 +144,9 @@ export interface PlanBlock {
 /**
  * The session's blocks, in order: the metronome's sub-blocks (its minutes
  * split as evenly as whole seconds allow; never more blocks than minutes),
- * then ear training, then songwriting. A module set to 0 minutes is left out.
+ * then ear training, improv, then songwriting. A module set to 0 minutes is left out.
  */
-export function planSession(c: SessionConfig): PlanBlock[] {
+export function planSession(c: SessionPlanConfig): PlanBlock[] {
   const out: PlanBlock[] = [];
   if (c.metronome > 0) {
     const total = c.metronome * MIN;
@@ -106,6 +155,7 @@ export function planSession(c: SessionConfig): PlanBlock[] {
     for (let i = 0; i < n; i++) out.push({ id: `metronome-${i + 1}`, module: 'metronome', part: i + 1, parts: n, ms: edge(i + 1) - edge(i) });
   }
   if (c.ear > 0) out.push({ id: 'ear', module: 'ear', part: 1, parts: 1, ms: c.ear * MIN });
+  if (c.improv > 0) out.push({ id: 'improv', module: 'improv', part: 1, parts: 1, ms: c.improv * MIN });
   if (c.songwriting > 0) out.push({ id: 'songwriting', module: 'songwriting', part: 1, parts: 1, ms: c.songwriting * MIN });
   return out;
 }
@@ -146,12 +196,18 @@ export interface EarDraw {
   readonly suggestion: EarSuggestion;
   readonly text: string;
 }
-export interface SongwritingDraw {
-  readonly kind: 'songwriting';
-  readonly prompt: SongwritingPrompt;
+export interface ImprovDraw {
+  readonly kind: 'improv';
+  readonly suggestion: ImprovSuggestion;
+  /** "Electric · 4 chords · Pick a new chord". */
   readonly text: string;
 }
-export type Draw = MetronomeDraw | EarDraw | SongwritingDraw;
+/** The songwriting block has nothing drawn: a timer only (Blake writes on his own). `text` is always empty. */
+export interface SongwritingDraw {
+  readonly kind: 'songwriting';
+  readonly text: '';
+}
+export type Draw = MetronomeDraw | EarDraw | ImprovDraw | SongwritingDraw;
 
 const metronomeDraw = (suggestion: MetronomeSuggestion, mode: Workout): MetronomeDraw => ({ kind: 'metronome', suggestion, mode, text: `${suggestion.text} · ${CLICK_LABEL[mode]}` });
 
@@ -159,7 +215,8 @@ const metronomeDraw = (suggestion: MetronomeSuggestion, mode: Workout): Metronom
  * A new draw for a block of `module`. With `previous` (the draw on show, or
  * the block before's), the result is never the same draw again: a metronome
  * re-roll changes the workout + key and the click mode, an ear re-roll the
- * combination, a songwriting re-roll the prompt.
+ * combination, an improv re-roll the guitar and chord count. Songwriting has
+ * nothing to draw.
  */
 export function drawFor(module: SessionModule, rng: Rng, previous?: Draw): Draw {
   if (module === 'metronome') {
@@ -170,8 +227,11 @@ export function drawFor(module: SessionModule, rng: Rng, previous?: Draw): Draw 
     const s = randomEar(rng, previous?.kind === 'ear' ? previous.suggestion : undefined);
     return { kind: 'ear', suggestion: s, text: s.text };
   }
-  const prompt = randomPrompt(rng, previous?.kind === 'songwriting' ? previous.prompt : undefined);
-  return { kind: 'songwriting', prompt, text: prompt.text };
+  if (module === 'improv') {
+    const s = randomImprov(rng, previous?.kind === 'improv' ? previous.suggestion : undefined);
+    return { kind: 'improv', suggestion: s, text: s.text };
+  }
+  return { kind: 'songwriting', text: '' };
 }
 
 /** A draw for every block; each metronome sub-block differs from the one before it. */
@@ -285,7 +345,7 @@ export const MIN_SEGMENT_MS = MIN;
 /** Back within this much of a block's start goes to the block before; later, it restarts the block. */
 export const BACK_RESTART_MS = 5000;
 
-export function newSessionRun(day: string, config: SessionConfig, rng: Rng, round = 1): SessionRun {
+export function newSessionRun(day: string, config: SessionPlanConfig, rng: Rng, round = 1): SessionRun {
   const plan = planSession(config);
   return { v: 1, day, round, plan, draws: drawPlan(plan, rng), started: false, index: 0, elapsedMs: 0, runningSince: null, playedMs: 0, pending: [] };
 }
@@ -421,10 +481,14 @@ function parseDraw(v: unknown, module: SessionModule): Draw | null {
       const e = earSuggestion(s.guitar as EarSuggestion['guitar'], s.source as EarSuggestion['source']);
       return { kind: 'ear', suggestion: e, text: e.text };
     }
-    if (module === 'songwriting' && isObj(v.prompt)) {
-      const p = PROMPTS.find((x) => x.id === (v.prompt as Record<string, unknown>).id);
-      return p ? { kind: 'songwriting', prompt: p, text: p.text } : null;
+    if (module === 'improv' && isObj(v.suggestion)) {
+      const s = v.suggestion;
+      if (!(IMPROV_GUITARS as readonly unknown[]).includes(s.guitar) || !Number.isInteger(s.chords) || (s.chords as number) < IMPROV_CHORDS.min || (s.chords as number) > IMPROV_CHORDS.max) return null;
+      const i = improvSuggestion(s.guitar as ImprovSuggestion['guitar'], s.chords as number);
+      return { kind: 'improv', suggestion: i, text: i.text };
     }
+    // A songwriting block saved before round 3 carried a prompt; it is a timer now, so whatever it held is dropped.
+    if (module === 'songwriting') return { kind: 'songwriting', text: '' };
   } catch {
     return null;
   }

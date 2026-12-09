@@ -32,12 +32,13 @@
   --zg-color-amber: #f0b25a;
 
   /* The daily session (2026-12-08): one colour per module, from the red tortoise finish and the wood.
-     Crimson (metronome), walnut (ear training), copper (songwriting); cream text on all three. */
+     Crimson (metronome), walnut (ear training), rosewood (improv), copper (songwriting); cream text on all four. */
   --zg-color-crimson: #8e1c22;
   --zg-color-crimson-deep: #5c0f14;
   --zg-color-session-metronome: var(--zg-color-crimson);
   --zg-color-session-ear: #3e2a1c;
   --zg-color-session-songwriting: #965a1b;
+  --zg-color-session-improv: #5a2840; /* rosewood, the fretboard wood: between the crimson and the walnut */
   --zg-color-session-done: #3f5f3c;
   --zg-color-on-session: #f4ead9;
 

@@ -262,7 +262,7 @@ audio { width: 100%; margin: 0 0 12px; }
 
 /* ---------------------------------------------------------- bottom sheets */
 dialog {
-  position: fixed; inset: auto 0 0 0; width: 100%; max-width: 40rem; max-height: 88dvh;
+  position: fixed; inset: auto 0 0 0; width: 100%; max-width: 40rem; max-height: 88vh; max-height: 88dvh;
   margin: 0 auto; padding: 0; border: 0; border-radius: 24px 24px 0 0;
   background: var(--zg-color-surface); color: var(--zg-color-text);
   box-shadow: 0 -10px 40px rgba(42, 27, 16, .25);
@@ -272,7 +272,7 @@ dialog:not([open]) { transform: translateY(100%); opacity: 0; }
 @starting-style { dialog[open] { transform: translateY(100%); opacity: 0; } }
 dialog::backdrop { background: rgba(32, 20, 11, .42); transition: background var(--zg-slow), overlay var(--zg-slow) allow-discrete, display var(--zg-slow) allow-discrete; }
 @starting-style { dialog[open]::backdrop { background: rgba(32, 20, 11, 0); } }
-dialog > div { max-height: 88dvh; overflow-y: auto; overscroll-behavior: contain; padding: 0 20px calc(24px + env(safe-area-inset-bottom)); }
+dialog > div { max-height: 88vh; max-height: 88dvh; overflow-y: auto; overscroll-behavior: contain; padding: 0 20px calc(24px + var(--zg-safe-bottom)); }
 dialog > div::before { content: ''; display: block; width: 40px; height: 5px; margin: 10px auto 2px; border-radius: 3px; background: var(--zg-color-border-strong); }
 dialog header {
   position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -524,12 +524,12 @@ pre[data-zg="songtab-content"] {
    entrance. Home and Teach slide sideways into each other.
    ------------------------------------------------------------------------- */
 [data-zg="sheet-objectives"], [data-zg="sheet-teach-objectives"] {
-  inset: 0; width: calc(100% - 32px); max-width: 30rem; max-height: 90dvh; margin: auto; border-radius: 24px;
+  inset: 0; width: calc(100% - 32px); max-width: 30rem; max-height: 90vh; max-height: 90dvh; margin: auto; border-radius: 24px;
   box-shadow: 0 20px 60px rgba(42, 27, 16, .22);
 }
 [data-zg="sheet-objectives"]:not([open]), [data-zg="sheet-teach-objectives"]:not([open]) { transform: translateY(16px) scale(.98); }
 @starting-style { [data-zg="sheet-objectives"][open], [data-zg="sheet-teach-objectives"][open] { transform: translateY(16px) scale(.98); } }
-[data-zg="sheet-objectives"] > div, [data-zg="sheet-teach-objectives"] > div { max-height: 90dvh; }
+[data-zg="sheet-objectives"] > div, [data-zg="sheet-teach-objectives"] > div { max-height: 90vh; max-height: 90dvh; }
 [data-zg="sheet-objectives"] > div::before, [data-zg="sheet-teach-objectives"] > div::before { display: none; }
 [data-zg="sheet-objectives"] header, [data-zg="sheet-teach-objectives"] header { padding-top: 16px; }
 /* Opaque from the first frame: the page never shows behind these two. */
@@ -794,7 +794,7 @@ button:hover { border-color: rgba(243, 230, 200, .55); }
   background: url('./img/stage-rig.webp') center bottom / 100% auto no-repeat;
 }
 [data-zg="sheet-objectives"] > div {
-  padding-bottom: calc(66% + 24px + env(safe-area-inset-bottom));
+  padding-bottom: calc(66% + 24px + var(--zg-safe-bottom));
   background: url('./img/stage-rig.webp') center bottom / 80% auto no-repeat local;
 }
 
@@ -836,11 +836,11 @@ button:hover { border-color: rgba(243, 230, 200, .55); }
 
 /* -------------------------------------------------- Home's opening popup */
 [data-zg="sheet-objectives"] {
-  inset: 0; width: 100%; max-width: 30rem; height: 100dvh; max-height: 100dvh; margin: 0 auto;
+  inset: 0; width: 100%; max-width: 30rem; height: 100vh; max-height: 100vh; height: 100dvh; max-height: 100dvh; margin: 0 auto;
   border: 0; border-radius: 0; background: none; box-shadow: none;
 }
 [data-zg="sheet-objectives"] > div {
-  height: 100dvh; max-height: 100dvh; padding: 0 16px env(safe-area-inset-bottom);
+  height: 100vh; max-height: 100vh; height: 100dvh; max-height: 100dvh; padding: 0 16px var(--zg-safe-bottom);
   background: none;
 }
 /* The amp and guitar: edge to edge under Start (empty decoration). */
@@ -930,7 +930,7 @@ button:hover { border-color: rgba(243, 230, 200, .55); }
 
 @media (min-width: 800px) {
   [data-zg="screen-today"]::after { margin: -12px 0 0; border-radius: 0 0 24px 24px; }
-  [data-zg="sheet-objectives"] { height: 100dvh; border-radius: 0; }
+  [data-zg="sheet-objectives"] { height: 100vh; height: 100dvh; border-radius: 0; }
 }
 
 /* -------------------------------------------------------------------------
@@ -942,14 +942,14 @@ button:hover { border-color: rgba(243, 230, 200, .55); }
    wood/amber palette are the existing tokens.
    ------------------------------------------------------------------------- */
 [data-zg="sheet-goal-open"], [data-zg="sheet-practice-choice"] {
-  inset: 0; width: calc(100% - 32px); max-width: 30rem; max-height: 90dvh; margin: auto; border-radius: 24px;
+  inset: 0; width: calc(100% - 32px); max-width: 30rem; max-height: 90vh; max-height: 90dvh; margin: auto; border-radius: 24px;
   box-shadow: 0 20px 60px rgba(42, 27, 16, .22);
 }
 [data-zg="sheet-practice"], [data-zg="sheet-review"] {
-  inset: 0; width: 100%; max-width: 40rem; height: 100dvh; max-height: 100dvh; margin: 0 auto; border-radius: 0;
+  inset: 0; width: 100%; max-width: 40rem; height: 100vh; max-height: 100vh; height: 100dvh; max-height: 100dvh; margin: 0 auto; border-radius: 0;
 }
-[data-zg="sheet-goal-open"] > div, [data-zg="sheet-practice-choice"] > div { max-height: 90dvh; }
-[data-zg="sheet-practice"] > div, [data-zg="sheet-review"] > div { max-height: 100dvh; min-height: 100dvh; }
+[data-zg="sheet-goal-open"] > div, [data-zg="sheet-practice-choice"] > div { max-height: 90vh; max-height: 90dvh; }
+[data-zg="sheet-practice"] > div, [data-zg="sheet-review"] > div { max-height: 100vh; min-height: 100vh; max-height: 100dvh; min-height: 100dvh; }
 [data-zg="sheet-goal-open"] > div::before, [data-zg="sheet-practice-choice"] > div::before,
 [data-zg="sheet-practice"] > div::before, [data-zg="sheet-review"] > div::before { display: none; }
 [data-zg="sheet-goal-open"] header, [data-zg="sheet-practice-choice"] header,
@@ -1033,15 +1033,20 @@ button:hover { border-color: rgba(243, 230, 200, .55); }
   --zg-flash-good: #2f9e55;
   --zg-flash-bad: #d63c3c;
   --zg-flash-hard: var(--zg-color-warning);
+  /* The safe areas (notch, status bar, home indicator), read once here. Everything that clears them uses these, so a test
+     (WebKit cannot supply env() in emulation) can override them on :root, and a browser without env() gets 0. */
   --zg-safe-top: env(safe-area-inset-top, 0px);
+  --zg-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --zg-safe-left: env(safe-area-inset-left, 0px);
+  --zg-safe-right: env(safe-area-inset-right, 0px);
 }
 
 /* Safe areas: the top bar and the first heading clear the status bar and notch (the page has viewport-fit=cover). */
 body {
   padding-top: calc(12px + var(--zg-safe-top));
-  padding-left: max(16px, env(safe-area-inset-left, 0px));
-  padding-right: max(16px, env(safe-area-inset-right, 0px));
-  padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, var(--zg-safe-left));
+  padding-right: max(16px, var(--zg-safe-right));
+  padding-bottom: calc(24px + var(--zg-safe-bottom));
 }
 /* Full-screen sheets: their own headers clear it too. */
 [data-zg="sheet-practice"] header, [data-zg="sheet-review"] header { padding-top: calc(16px + var(--zg-safe-top)); }
@@ -1095,7 +1100,7 @@ html[data-screen="session"] [data-zg="screens"] { max-width: none; }
 /* The top bar floats over the session: only the menu button shows, top right, clear of the status bar. */
 html[data-screen="session"] [data-zg="topbar"] {
   position: fixed; top: 0; right: 0; z-index: 20;
-  padding: calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 12px) 0 0;
+  padding: calc(var(--zg-safe-top) + 8px) calc(var(--zg-safe-right) + 12px) 0 0;
 }
 html[data-screen="session"] [data-zg="topbar"] h1 {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
@@ -1103,8 +1108,8 @@ html[data-screen="session"] [data-zg="topbar"] h1 {
 
 [data-zg="screen-session"] { position: fixed; inset: 0; display: flex; flex-direction: column; }
 [data-zg="session-home"], [data-zg="session-player"], [data-zg="session-done"] {
-  display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; height: 100dvh;
-  padding: calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 20px) calc(env(safe-area-inset-bottom) + 16px) calc(env(safe-area-inset-left) + 20px);
+  display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; height: 100vh; height: 100dvh;
+  padding: calc(var(--zg-safe-top) + 8px) calc(var(--zg-safe-right) + 20px) calc(var(--zg-safe-bottom) + 16px) calc(var(--zg-safe-left) + 20px);
 }
 [data-zg="session-home"] > *, [data-zg="session-player"] > *, [data-zg="session-done"] > * { width: 100%; max-width: 34rem; margin-inline: auto; }
 /* The first row sits beside the menu button. */
@@ -1129,19 +1134,22 @@ html[data-screen="session"] [data-zg="topbar"] h1 {
   background: url('./img/tortoise.webp') center / cover;
 }
 [data-zg="session-now"][data-module="ear"] { background-color: var(--zg-color-session-ear); }
+[data-zg="session-now"][data-module="improv"] { background-color: var(--zg-color-session-improv); }
 [data-zg="session-now"][data-module="songwriting"] { background-color: var(--zg-color-session-songwriting); }
 [data-zg="session-now"] [data-module-icon] { display: none; margin-bottom: 8px; opacity: .9; }
 [data-zg="session-now"][data-module="metronome"] [data-module-icon="metronome"],
 [data-zg="session-now"][data-module="ear"] [data-module-icon="ear"],
+[data-zg="session-now"][data-module="improv"] [data-module-icon="improv"],
 [data-zg="session-now"][data-module="songwriting"] [data-module-icon="songwriting"] { display: block; }
 [data-zg="session-now-title"] { margin: 0 0 6px; color: inherit; font-size: 2.3rem; line-height: 1.05; letter-spacing: .05em; }
 [data-zg="session-now-detail"] { margin: 0; font-size: 1rem; opacity: .9; }
-[data-zg="session-plan"] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; flex: none; margin: 0 auto 16px; padding: 0; list-style: none; }
+[data-zg="session-plan"] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; flex: none; margin: 0 auto 16px; padding: 0; list-style: none; }
 [data-zg="session-plan-item"] {
   padding: 10px; border-radius: var(--zg-radius); color: var(--zg-color-on-session);
   background: var(--zg-color-session-metronome); font: 650 .82rem/1.25 var(--zg-font-body); text-align: center;
 }
 [data-zg="session-plan-item"][data-module="ear"] { background: var(--zg-color-session-ear); }
+[data-zg="session-plan-item"][data-module="improv"] { background: var(--zg-color-session-improv); }
 [data-zg="session-plan-item"][data-module="songwriting"] { background: var(--zg-color-session-songwriting); }
 /* One big Start: the bottom half of the screen. */
 [data-zg="session-start"] {
@@ -1161,7 +1169,11 @@ html[data-screen="session"] [data-zg="topbar"] h1 {
   transition: background-color .8s var(--zg-ease);
 }
 [data-zg="session-player"][data-module="ear"] { background-color: var(--zg-color-session-ear); }
+[data-zg="session-player"][data-module="improv"] { background-color: var(--zg-color-session-improv); }
 [data-zg="session-player"][data-module="songwriting"] { background-color: var(--zg-color-session-songwriting); }
+/* Songwriting is only the word and the timer: big colour, the title, nothing else (kind, detail, note and the buttons are empty or hidden). */
+[data-zg="session-kind"]:empty, [data-zg="session-detail"]:empty { display: none; }
+[data-zg="session-player"][data-module="songwriting"] [data-zg="session-title"] { margin: 0; font-size: clamp(3rem, 16vw, 4.6rem); }
 [data-zg="session-progress"] { color: inherit; opacity: .8; }
 [data-zg="session-block"] {
   display: flex; flex-direction: column; justify-content: center; align-items: center; flex: 1 1 auto; min-height: 0; overflow: hidden;
@@ -1194,6 +1206,7 @@ html[data-screen="session"] [data-zg="topbar"] h1 {
 }
 [data-zg="session-next"][data-module="metronome"] { border-left-color: #c2343b; }
 [data-zg="session-next"][data-module="ear"] { border-left-color: #8a6446; }
+[data-zg="session-next"][data-module="improv"] { border-left-color: #b5698a; }
 [data-zg="session-next"][data-module="songwriting"] { border-left-color: var(--zg-color-amber); }
 [data-zg="session-controls"] { display: grid; grid-template-columns: 1fr 2fr 1fr; gap: 10px; flex: none; margin-bottom: 4px; }
 [data-zg="session-controls"] button { min-height: 56px; border-radius: var(--zg-radius); font-size: 1.05rem; }
@@ -1220,3 +1233,47 @@ html[data-screen="session"] [data-zg="topbar"] h1 {
 @media (prefers-reduced-motion: reduce) {
   [data-zg="session-player"], [data-zg="session-now"] { transition: none; }
 }
+
+/* =========================================================================
+   Flashcards beside the menu (fix round 2, 2026-12-08)
+   The Flashcards sheet is not modal (harness/shared/sheets.ts): it starts under
+   the top bar, so the menu stays in reach, and it is a column: the explanation
+   scrolls inside the card while Show answer, the ratings and Next stay pinned
+   at the bottom of the sheet. The page behind does not scroll (data-modeless).
+   ========================================================================= */
+:root {
+  --zg-bar-h: 64px;
+  --zg-sheet-top: calc(var(--zg-safe-top) + 12px + var(--zg-bar-h));
+}
+html[data-modeless] { height: 100%; overflow: hidden; overscroll-behavior: none; }
+html[data-modeless] body { height: 100%; overflow: hidden; }
+html[data-modeless]:not([data-screen="session"]) [data-zg="topbar"] { box-sizing: border-box; height: var(--zg-bar-h); margin: 0; padding-top: 0; padding-bottom: 0; align-items: center; }
+[data-zg="sheet-review"] {
+  inset: var(--zg-sheet-top) 0 0 0; z-index: 5;
+  height: calc(100vh - var(--zg-sheet-top)); max-height: calc(100vh - var(--zg-sheet-top));
+  height: calc(100dvh - var(--zg-sheet-top)); max-height: calc(100dvh - var(--zg-sheet-top));
+  border-radius: 22px 22px 0 0; box-shadow: 0 -10px 40px rgba(0, 0, 0, .45);
+}
+[data-zg="sheet-review"] > div {
+  display: flex; flex-direction: column; height: 100%; min-height: 0; max-height: none; overflow: hidden;
+  padding-bottom: calc(12px + var(--zg-safe-bottom));
+}
+[data-zg="sheet-review"] > div > * { flex: none; }
+[data-zg="sheet-review"] header { padding-top: 8px; }
+[data-zg="sheet-review"] [data-zg="review-stage"] { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+[data-zg="sheet-review"] [data-zg="review-deck"] { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+[data-zg="sheet-review"] [data-zg="review-kind"] { flex: none; }
+[data-zg="sheet-review"] [data-zg="review-card"] {
+  display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+[data-zg="sheet-review"] [data-zg="review-card"] > * { flex: none; }
+/* The buttons that move on stay in view, whatever the length of the explanation above them. */
+[data-zg="sheet-review"] [data-zg="review-reveal"],
+[data-zg="sheet-review"] [data-zg="review-rate"],
+[data-zg="sheet-review"] [data-zg="review-next"] {
+  position: sticky; bottom: 0; z-index: 1; margin-top: 8px; padding-bottom: 0;
+  background-color: var(--zg-color-bg); box-shadow: 0 -10px 10px -4px var(--zg-color-bg);
+}
+[data-zg="sheet-review"] [data-zg="review-rate"] { padding: 6px 0 4px; }
+[data-zg="sheet-review"] [data-zg="review-read"] { position: sticky; bottom: 64px; z-index: 1; align-self: flex-start; background-color: var(--zg-color-bg); }

@@ -52,6 +52,7 @@ import { databaseName, indexedDbStore } from '../src/stores/indexeddb.ts';
 import { setupBand } from './band/band-ui.ts';
 import { installGuide, offerInstall, platformOf } from './shared/install.ts';
 import { METRONOME, ladderParams } from '../src/modules/metronome/practice.ts';
+import { SESSION_CONFIG } from '../src/modules/session-config.ts';
 import { setupMetronome } from './metronome/metronome-ui.ts';
 import { setupSongs } from './songs/songs-ui.ts';
 import { setupEar } from './ear/ear-ui.ts';
@@ -136,6 +137,8 @@ let practiceUi!: ReturnType<typeof setupPractice>;
 let sessionUi!: ReturnType<typeof setupSession>;
 /** A menu entry that opens part of Home (Flashcards, Metronome), to run once Home is shown. */
 let menuAction: MenuAction | null = null;
+/** Something to run once Home is shown (goal-led practice starts on Home: "Let's practise" on Goals goes there first). */
+let afterHome: (() => void) | null = null;
 let shell!: Shell;
 let sheets!: Sheets;
 let bandUi!: ReturnType<typeof setupBand>;
@@ -351,9 +354,12 @@ function arrive(screen: Screen) {
   if (screen === 'today') {
     const action = menuAction;
     menuAction = null;
+    const then = afterHome;
+    afterHome = null;
     if (action) runMenuAction(action);
+    else if (then) then();
     else practiceUi.arriveHome(); // a practice run in progress: "Back to practice" in front
-  }
+  } else afterHome = null; // somewhere else was chosen meanwhile
   // Goals is where the goal lives now (2026-11-27): arriving shows the live goal (and its check-in) or, with none, the new-goal sheet.
   if (screen === 'goals') {
     if (focusGoal(replica.library, practiceDay(Date.now(), replica.library.settings.dayStart))) practiceUi.showGoal();
@@ -806,6 +812,10 @@ function wire() {
   theoryUi.wire();
   practiceUi.wire();
   sessionUi.wire();
+  // The Flashcards sheet leaves the menu usable (it is not modal): choosing any menu entry closes it first, then goes there
+  // (capture phase, so Flashcards' own entry reopens it afterwards). Navigation closes sheets too, but choosing the screen
+  // already on show does not navigate.
+  $('menu-list').addEventListener('click', (e) => (e.target as Element).closest('a') && sheets.closeAll(), true);
   for (const action of MENU_ACTIONS) {
     $(`menu-${action}`).onclick = (e) => {
       e.preventDefault(); // its link is Home's; the entry opens a part of Home
@@ -922,6 +932,11 @@ async function main() {
       if (!r.value.ok) throw new Error(r.value.error);
       await afterChange();
     },
+    goHome: (then) => {
+      if (shell.current() === 'today') return then();
+      afterHome = then;
+      shell.go('today');
+    },
     openTool: (tool) => {
       if (tool === 'metronome') {
         sheets.closeAll();
@@ -944,7 +959,10 @@ async function main() {
     say,
     metronome: metronomeHost,
     logPlayed: (r) => record(r),
+    // The session's minutes, blocks and cue: one module item through its own host (syncs; older builds ignore it). localStorage only caches it.
+    configHost: createHost(replica, SESSION_CONFIG),
     configKey: () => `zg-session-config-${userId}`,
+    testHooks: TEST_HOOKS,
     recorder: { start: (p) => recorder.improv(p), stop: () => recorder.stop(), recording: () => recorder.recording() },
     openEar: () => shell.go('ear'),
     shown: () => shell?.current() === 'session',
@@ -972,8 +990,10 @@ async function main() {
       if (to) shell.go(to);
     },
   );
-  if (TEST_HOOKS) (window as unknown as { zg: unknown }).zg = { replica, deck, metronome, songs: songsHost, tabs: tabBlobs, ear: { host: earHost, ui: earUi }, recorder: { host: recHost, ui: recorder }, theory: { host: theoryHost, content: (id: string) => contentOf(theoryHost, id) }, practice: practiceUi, session: sessionUi, shell, sheets };
+  if (TEST_HOOKS) (window as unknown as { zg: unknown }).zg = { replica, deck, metronome, songs: songsHost, tabs: tabBlobs, ear: { host: earHost, ui: earUi }, recorder: { host: recHost, ui: recorder }, theory: { host: theoryHost, content: (id: string) => contentOf(theoryHost, id), ui: theoryUi }, practice: practiceUi, session: sessionUi, shell, sheets };
   const synced = client ? await syncNow().then(() => true, (e) => (say(`Offline: ${(e as Error).message}`), false)) : true;
+  // Settings kept on this device before they synced (minutes, blocks): written once to the log, after the first sync so another device's wins.
+  if (synced) await sessionUi.adoptLocalConfig();
   // Settings never set (on any synced device): use this device's time zone instead of the UTC default.
   if (synced) {
     const zone = adoptDeviceTimeZone(replica.library, Intl.DateTimeFormat().resolvedOptions().timeZone);

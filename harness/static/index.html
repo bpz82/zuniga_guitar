@@ -48,8 +48,9 @@
           <div data-zg="session-now" data-module="metronome">
             <svg data-module-icon="metronome" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 21h8l-2.5-17h-3z"/><path d="M12 15l5-8"/><path d="M6 21h12"/></svg>
             <svg data-module-icon="ear" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 9a5 5 0 0 1 10 0c0 3.5-3.5 4.5-3.5 8a3 3 0 0 1-6 0"/><path d="M10 9a2 2 0 0 1 4 0c0 1.5-2 2-2 3.5"/></svg>
+            <svg data-module-icon="improv" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 12h2l2-6 3 12 3-9 2 5 2-2h4"/></svg>
             <svg data-module-icon="songwriting" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 7l3 3"/></svg>
-            <h2 data-zg="session-now-title">Metronome · 25 min</h2>
+            <h2 data-zg="session-now-title">Metronome · 20 min</h2>
             <p data-zg="session-now-detail"></p>
           </div>
           <ol data-zg="session-plan" aria-label="Today's session"></ol>
@@ -67,7 +68,7 @@
               <button type="button" data-zg="session-clean">Clean</button>
               <button type="button" data-zg="session-sloppy">Sloppy</button>
               <button type="button" data-zg="session-tool" hidden>Ear training tools</button>
-              <button type="button" data-zg="session-record" hidden>Record</button>
+              <button type="button" data-zg="session-record" hidden>Record a take</button>
               <button type="button" data-zg="session-reroll" aria-label="Re-roll: a new random draw"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg><span>Re-roll</span></button>
             </div>
           </div>
@@ -369,7 +370,9 @@
           <label>Metronome minutes <input type="number" data-zg="session-set-metronome" min="0" max="240" inputmode="numeric"></label>
           <label>Metronome blocks <input type="number" data-zg="session-set-blocks" min="1" max="12" inputmode="numeric"></label>
           <label>Ear training minutes <input type="number" data-zg="session-set-ear" min="0" max="240" inputmode="numeric"></label>
+          <label>Improv minutes <input type="number" data-zg="session-set-improv" min="0" max="240" inputmode="numeric"></label>
           <label>Songwriting minutes <input type="number" data-zg="session-set-songwriting" min="0" max="240" inputmode="numeric"></label>
+          <label><input type="checkbox" data-zg="session-set-cue"> Block-change cue: a chime and a short buzz when a block ends and the next starts (silent in quiet hours; the buzz only where the phone supports it)</label>
           <p data-zg="session-set-note" role="status"></p>
           <button type="button" data-zg="session-set-save">Save session</button>
         </section>

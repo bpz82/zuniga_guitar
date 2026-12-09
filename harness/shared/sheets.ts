@@ -8,6 +8,12 @@
  *
  * App sheets (2026-11-02: sign-in, tab viewer) work the same way but have no
  * fixed open button: the code opens them.
+ *
+ * Beside the menu (2026-12-08, fix round 2): the Flashcards sheet is NOT modal. A modal dialog makes the rest of the page
+ * inert, so the menu button under it could not be tapped until the sheet's × was. It opens with show() instead, under
+ * the top bar (the theme leaves the bar uncovered), the screens behind it are made inert (focus stays in the bar and the
+ * sheet), the page stops scrolling (`data-modeless` on the page's root), Escape closes it (unless the menu is open: that
+ * closes first), and choosing a menu entry closes it (main.ts) and goes there. The other sheets are unchanged.
  */
 import { hook } from './hooks.ts';
 import type { Hook } from './hooks.ts';
@@ -25,13 +31,27 @@ export interface Sheets {
   anyOpen(): boolean;
 }
 
+/** Sheets that open beside the top bar, not over everything (see above). */
+const MODELESS: readonly SheetName[] = ['review'];
+
 export function setupSheets(): Sheets {
   const dialog = (name: SheetName) => hook<HTMLDialogElement>(`sheet-${name}` as Hook);
   const all: readonly SheetName[] = [...SHEETS, ...APP_SHEETS];
+  /** The page behind a modeless sheet: inert (no focus, no taps), and no scrolling. */
+  const syncModeless = () => {
+    const on = MODELESS.some((n) => dialog(n).open);
+    for (const h of ['screens', 'pager'] as const) hook<HTMLElement>(h).inert = on;
+    document.documentElement.toggleAttribute('data-modeless', on);
+  };
   const api: Sheets = {
     open(name) {
       const d = dialog(name);
-      if (!d.open) d.showModal();
+      if (d.open) return;
+      if (MODELESS.includes(name)) {
+        window.scrollTo(0, 0); // the top bar (and its menu) sits at the top of the page
+        d.show();
+        syncModeless();
+      } else d.showModal();
     },
     close(name) {
       const d = dialog(name);
@@ -47,6 +67,13 @@ export function setupSheets(): Sheets {
     anyOpen: () => all.some((name) => dialog(name).open),
   };
   for (const name of SHEETS) hook<HTMLButtonElement>(`open-${name}` as Hook).addEventListener('click', () => api.open(name));
+  for (const name of MODELESS) dialog(name).addEventListener('close', syncModeless);
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    // A modal sheet on top (the chapter reading) takes Escape itself, and an open menu closes first (shell.ts).
+    if (all.some((n) => !MODELESS.includes(n) && dialog(n).open) || hook<HTMLElement>('menu').getAttribute('aria-expanded') === 'true') return;
+    for (const name of MODELESS) api.close(name);
+  });
   for (const name of all) {
     const d = dialog(name);
     hook<HTMLButtonElement>(`close-${name}` as Hook).addEventListener('click', () => api.close(name));

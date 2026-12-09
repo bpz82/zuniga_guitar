@@ -1,7 +1,7 @@
 /**
  * The daily session's screens (Blake Zuniga, 2026-12-08): 45 minutes of
  * hands-on guitar, no flashcards. Opening the app shows what to do now (the
- * first module, big, with today's three blocks) and one big Start across the
+ * first module, big, with today's four blocks as chips) and one big Start across the
  * bottom half. The player is one colour block per module that changes colour
  * by itself when the next block starts, what to do now in the middle, a small
  * "up next" strip, back / pause / skip, and the timer at the bottom. Nothing
@@ -11,13 +11,15 @@
  * the run on this device between taps and reloads, and hands each played
  * segment to the app's pinned log path (deps.logPlayed: main.ts record(), the
  * same `played` event as the "I played" button). Metronome reps are written by
- * the metronome module through the module contract (logSession); songwriting
- * takes by the recorder (its own module, through the contract).
+ * the metronome module through the module contract (logSession); improv
+ * takes by the recorder (its own module, through the contract). The songwriting
+ * block is only a title and the timer (round 3): Blake writes on his own.
  */
-import { clock, practiceDay, runModule, seededRng } from '../../src/index.ts';
+import { clock, isQuiet, practiceDay, runModule, seededRng } from '../../src/index.ts';
 import type { EventBody, Library, ModuleHost, Validation } from '../../src/index.ts';
 import {
   backBlock,
+  blockCue,
   blockRemaining,
   checkSessionConfig,
   CLICK_LABEL,
@@ -44,11 +46,13 @@ import {
   suggestTempo,
   withoutSegment,
 } from '../../src/daily-session.ts';
-import type { Draw, PlanBlock, SessionConfig, SessionRun, TempoSuggestion } from '../../src/daily-session.ts';
+import type { CueDecision, Draw, PlanBlock, SessionConfig, SessionRun, TempoSuggestion } from '../../src/daily-session.ts';
+import { saveSessionConfig, storedSessionConfig } from '../../src/modules/session-config.ts';
 import { MetronomePlayer } from '../../src/modules/metronome/player.ts';
 import { addExercise, exercises, loadPrefs, logSession, MIN_SESSION_MS, tempoHistory } from '../../src/modules/metronome/practice.ts';
 import { IMPROV_LIMITS } from '../../src/modules/recorder/core.ts';
 import type { ImprovPrompt } from '../../src/modules/recorder/core.ts';
+import { IMPROV_INSTRUCTION } from '../../src/modules/recorder/randomizer.ts';
 import { hook } from '../shared/hooks.ts';
 import type { Hook } from '../shared/hooks.ts';
 
@@ -66,10 +70,16 @@ export interface SessionDeps {
   readonly metronome: ModuleHost;
   /** Writes a played segment through the app's pinned engine path. Throws if the log did not take it. */
   readonly logPlayed: (r: Validation<EventBody>) => Promise<void>;
-  /** Saves the session's minutes as settings (the settings-set path). True when saved. */
-  /** Where this device keeps the session's minutes (localStorage; never the log, so older app versions are unaffected). */
+  /**
+   * The session's settings (minutes, blocks, the cue) are one module item written through this host (the `daily-session`
+   * module: src/modules/session-config.ts), so they sync across devices. Older app versions accept the item and ignore it.
+   */
+  readonly configHost: ModuleHost;
+  /** Where this device caches the settings (localStorage): instant and offline, and the source of the one-time move into the log. */
   readonly configKey: () => string;
-  /** The recorder: a take saved with the prompt, like a songwriting block's takes. */
+  /** A test build (window.zg exists): the cue also records itself on `cues`. */
+  readonly testHooks: boolean;
+  /** The recorder: an improv take saved with the draw's line as its prompt, the same path as the Record screen's improv. */
   readonly recorder: { readonly start: (p: ImprovPrompt) => Promise<void>; readonly stop: () => void; readonly recording: () => boolean };
   /** Opens the full Ear training screen. */
   readonly openEar: () => void;
@@ -88,19 +98,38 @@ export function setupSession(deps: SessionDeps) {
   /** The click's current rep (for Clean / Sloppy). */
   let rep: { blockId: string; startedAt: number } | null = null;
   /** A short message on the card (a rep logged, a refusal), until the block changes. */
-  let message: { blockId: string; text: string } | null = null;
-  /** When the songwriting take started recording here. */
+  let message: { blockId: string; text: string; withNote?: boolean } | null = null;
+  /** When the improv take started recording here. */
   let recordingSince: number | null = null;
   let shownBlock: string | null = null;
 
   const lib = () => deps.library();
   const today = () => practiceDay(Date.now(), lib().settings.dayStart);
-  const config = () => {
+  /** What this device cached (localStorage), or null when it has nothing. Never trusted: sessionConfig checks it. */
+  const cachedConfig = (): SessionConfig | null => {
     try {
-      return sessionConfig(JSON.parse(localStorage.getItem(deps.configKey()) ?? 'null'));
+      const raw: unknown = JSON.parse(localStorage.getItem(deps.configKey()) ?? 'null');
+      return raw === null ? null : sessionConfig(raw);
     } catch {
-      return sessionConfig(null);
+      return null;
     }
+  };
+  const cacheConfig = (c: SessionConfig) => {
+    try {
+      const text = JSON.stringify(c);
+      if (localStorage.getItem(deps.configKey()) !== text) localStorage.setItem(deps.configKey(), text);
+    } catch {
+      /* private mode: the log still has it */
+    }
+  };
+  /** The settings: the log's item (latest write on any device wins), else this device's cache, else the defaults. */
+  const config = (): SessionConfig => {
+    const stored = storedSessionConfig(lib());
+    if (stored) {
+      cacheConfig(stored);
+      return stored;
+    }
+    return cachedConfig() ?? sessionConfig(null);
   };
 
   // ------------------------------------------------------------ the run --
@@ -178,16 +207,83 @@ export function setupSession(deps: SessionDeps) {
     }
   }
 
+  // ------------------------------------------------------------ the cue --
+
+  /** What the cue did, newest last (test builds only: window.zg.session.cues). */
+  const cues: CueDecision[] = [];
+  let cueCtx: AudioContext | null = null;
+  /**
+   * Readies the cue's audio inside a tap (Start, Pause/Resume, Skip, Back...): browsers, iOS Safari above all, let a
+   * page play a sound later only from an AudioContext made or resumed in a gesture. Made once, reused for every cue.
+   */
+  function unlockCue() {
+    try {
+      const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AC) return;
+      if (!cueCtx) {
+        cueCtx = new AC();
+        // iOS unlock: one silent sample inside the gesture.
+        const silent = cueCtx.createBufferSource();
+        silent.buffer = cueCtx.createBuffer(1, 1, cueCtx.sampleRate);
+        silent.connect(cueCtx.destination);
+        silent.start(0);
+      }
+      if (cueCtx.state !== 'running') void cueCtx.resume().catch(() => undefined);
+    } catch {
+      cueCtx = null; /* no audio here: the vibration and the screen still change */
+    }
+  }
+  /** A short two-tone chime (a rising fifth), made with WebAudio: no audio file. */
+  function chime(ctx: AudioContext) {
+    const t0 = ctx.currentTime + 0.02;
+    for (const [i, hz] of [880, 1318.5].entries()) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = hz;
+      const start = t0 + i * 0.16;
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.3, start + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.32);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.34);
+      osc.onended = () => gain.disconnect();
+    }
+  }
+  /**
+   * A block changed by itself: the cue (blockCue decides: off, quiet hours, late, hidden). Sound is a chime; vibration is
+   * feature-detected (iOS Safari has none: nothing happens, no error). A tap on Skip or Back gets no cue.
+   */
+  function cue(lateMs: number) {
+    const d = blockCue({ enabled: config().cue, quiet: isQuiet(lib(), Date.now()), lateMs, visible: document.visibilityState === 'visible' });
+    if (!d) return;
+    if (deps.testHooks) cues.push(d);
+    try {
+      if (d.sound && cueCtx) {
+        if (cueCtx.state !== 'running') void cueCtx.resume().catch(() => undefined);
+        chime(cueCtx);
+      }
+      if (d.vibrate && typeof navigator.vibrate === 'function') navigator.vibrate(d.sound ? [120, 80, 120] : [80]);
+    } catch {
+      /* a cue is a nicety: never let it break the session */
+    }
+  }
+
   // --------------------------------------------------------- the clock --
 
   /** Once a second: the auto-advance (settle), then the clock. Time itself counts by the wall clock. */
   function tick() {
     const r = run ?? latest();
     if (!r.started || isDone(r)) return;
-    const next = settle(r, Date.now());
+    const at = Date.now();
+    const next = settle(r, at);
     if (next !== r) {
       const done = isDone(next);
+      // The block(s) that ended by themselves: the click stops (apply), then the cue. The last segment says when the latest block ended.
+      const endedAt = next.pending.at(-1)?.at ?? at;
       apply(next);
+      cue(at - endedAt);
       if (done) void holdScreen(false);
       return;
     }
@@ -237,7 +333,7 @@ export function setupSession(deps: SessionDeps) {
   }
 
   /** "Scales in A" for a metronome block; the draw's own words otherwise (short, for the up-next strip and the opening screen). */
-  const shortText = (d: Draw | null) => (!d ? '' : d.kind === 'metronome' ? d.text : d.kind === 'ear' ? d.text : d.prompt.text.length > 60 ? `${d.prompt.text.slice(0, 58)}…` : d.prompt.text);
+  const shortText = (d: Draw | null) => d?.text ?? '';
 
   function renderHome(r: SessionRun) {
     const total = Math.round(r.plan.reduce((s, b) => s + b.ms, 0) / MIN);
@@ -268,14 +364,19 @@ export function setupSession(deps: SessionDeps) {
       if (message?.blockId !== b.id) message = null;
     }
     $('session-player').dataset.module = b.module;
-    $('session-kind').textContent = b.parts > 1 ? `${MODULE_LABEL[b.module]} · ${b.part} of ${b.parts}` : MODULE_LABEL[b.module];
+    $('session-kind').textContent = d.kind === 'songwriting' ? '' : b.parts > 1 ? `${MODULE_LABEL[b.module]} · ${b.part} of ${b.parts}` : MODULE_LABEL[b.module];
     const title = $('session-title');
     const click = $<HTMLButtonElement>('session-click');
     const clean = $<HTMLButtonElement>('session-clean');
     const sloppy = $<HTMLButtonElement>('session-sloppy');
     click.hidden = clean.hidden = sloppy.hidden = d.kind !== 'metronome';
+    // Kept true to the player on every block (hidden outside metronome blocks, where the click has stopped).
+    click.textContent = player.playing ? 'Stop click' : 'Start click';
+    click.setAttribute('aria-pressed', String(player.playing));
     $('session-tool').hidden = d.kind !== 'ear';
-    $('session-record').hidden = d.kind !== 'songwriting';
+    $('session-record').hidden = d.kind !== 'improv';
+    // Songwriting is a timer only: no re-roll, no record, no tools, no sentence.
+    $('session-reroll').hidden = d.kind === 'songwriting';
     let note = '';
     if (d.kind === 'metronome') {
       const t = tempoFor(d);
@@ -287,19 +388,23 @@ export function setupSession(deps: SessionDeps) {
           : t.stepUp
             ? `Best clean ${t.best} BPM, ${t.cleanAtBest} clean reps there: try ${t.tempo} BPM.`
             : `Best clean ${t.best} BPM · ${t.cleanAtBest} of ${CLEAN_REPS_TO_STEP} clean reps there.`;
-      click.textContent = player.playing ? 'Stop click' : 'Start click';
-      click.setAttribute('aria-pressed', String(player.playing));
     } else if (d.kind === 'ear') {
       title.textContent = d.text;
       $('session-detail').textContent = EAR_TEXT;
       note = d.suggestion.alternative;
-    } else {
-      title.textContent = d.prompt.text;
-      $('session-detail').textContent = 'Record your take: it is saved with your takes.';
+    } else if (d.kind === 'improv') {
+      const g = d.suggestion.guitar;
+      title.textContent = `${g.charAt(0).toUpperCase()}${g.slice(1)} · ${d.suggestion.chords} ${d.suggestion.chords === 1 ? 'chord' : 'chords'}`;
+      $('session-detail').textContent = IMPROV_INSTRUCTION;
+      note = 'Record a take if you like: it is saved with your takes.';
       renderRecord();
+    } else {
+      title.textContent = MODULE_LABEL.songwriting;
+      $('session-detail').textContent = '';
     }
     title.toggleAttribute('data-long', title.textContent.length > 40);
-    $('session-note').textContent = message?.blockId === b.id ? message.text : note;
+    // A logged rep keeps the progression under it ("3 clean reps there: try 85 BPM"); any other message replaces the note.
+    $('session-note').textContent = message?.blockId !== b.id ? note : message.withNote && note ? `${message.text} ${note}` : message.text;
     $<HTMLButtonElement>('session-reroll').disabled = recordingSince !== null;
     const n = nextBlock(r);
     const nd = drawOf(r, n);
@@ -330,7 +435,7 @@ export function setupSession(deps: SessionDeps) {
     const pause = $('session-pause');
     pause.textContent = running ? 'Pause' : 'Resume';
     pause.setAttribute('aria-pressed', String(!running));
-    if (currentBlock(r)?.module === 'songwriting') renderRecord();
+    if (currentBlock(r)?.module === 'improv') renderRecord();
   }
 
   function renderDone(r: SessionRun) {
@@ -355,18 +460,20 @@ export function setupSession(deps: SessionDeps) {
 
   function renderSettings() {
     const c = config();
-    for (const [h, v] of [['session-set-metronome', c.metronome], ['session-set-blocks', c.metronomeBlocks], ['session-set-ear', c.ear], ['session-set-songwriting', c.songwriting]] as const) {
+    for (const [h, v] of [['session-set-metronome', c.metronome], ['session-set-blocks', c.metronomeBlocks], ['session-set-ear', c.ear], ['session-set-improv', c.improv], ['session-set-songwriting', c.songwriting]] as const) {
       const input = $<HTMLInputElement>(h);
       if (document.activeElement !== input && !input.dataset.dirty) input.value = String(v);
     }
+    const cueBox = $<HTMLInputElement>('session-set-cue');
+    if (document.activeElement !== cueBox && !cueBox.dataset.dirty) cueBox.checked = c.cue;
   }
 
   // ------------------------------------------------------------ actions --
 
   const now = () => Date.now();
-  const say = (text: string) => {
+  const say = (text: string, withNote = false) => {
     const b = run && currentBlock(run);
-    if (b) message = { blockId: b.id, text };
+    if (b) message = { blockId: b.id, text, ...(withNote ? { withNote } : {}) };
     render();
   };
 
@@ -414,20 +521,20 @@ export function setupSession(deps: SessionDeps) {
     if (!out.ok) return say(`Metronome switched off: ${out.error}`);
     if (!out.value.ok) return say(`Not logged: ${out.value.error}`);
     await deps.afterChange();
-    say(`Logged ${tempo} BPM (${clean ? 'clean' : 'sloppy'}).`);
+    say(`Logged ${tempo} BPM (${clean ? 'clean' : 'sloppy'}).`, true);
   }
 
   async function toggleRecord() {
     const r = latest();
     const b = currentBlock(r);
     const d = drawOf(r, b);
-    if (!b || d?.kind !== 'songwriting') return;
+    if (!b || d?.kind !== 'improv') return;
     if (recordingSince !== null && deps.recorder.recording()) {
       deps.recorder.stop();
       recordingSince = null;
       return render();
     }
-    const text = d.prompt.text.length > 200 ? `${d.prompt.text.slice(0, 199)}…` : d.prompt.text;
+    const text = d.text;
     const minutes = Math.min(IMPROV_LIMITS.minutes.max, Math.max(IMPROV_LIMITS.minutes.min, Math.round(b.ms / MIN)));
     await deps.recorder.start({ prompt: text, takes: 1, minutes });
     recordingSince = deps.recorder.recording() ? now() : null;
@@ -435,24 +542,43 @@ export function setupSession(deps: SessionDeps) {
     else render();
   }
 
+  const SET_FIELDS = ['session-set-metronome', 'session-set-blocks', 'session-set-ear', 'session-set-improv', 'session-set-songwriting'] as const;
+
   async function saveConfig() {
     const read = (h: Hook) => {
       const v = $<HTMLInputElement>(h).value.trim();
       return v === '' ? NaN : Number(v);
     };
-    const c = checkSessionConfig({ metronome: read('session-set-metronome'), ear: read('session-set-ear'), songwriting: read('session-set-songwriting'), metronomeBlocks: read('session-set-blocks') });
-    if (!c.ok) {
-      $('session-set-note').textContent = `Not saved: ${c.error}.`;
+    const input = { metronome: read('session-set-metronome'), ear: read('session-set-ear'), improv: read('session-set-improv'), songwriting: read('session-set-songwriting'), metronomeBlocks: read('session-set-blocks'), cue: $<HTMLInputElement>('session-set-cue').checked };
+    const checked = checkSessionConfig(input);
+    if (!checked.ok) {
+      $('session-set-note').textContent = `Not saved: ${checked.error}.`;
       return;
     }
-    let saved = true;
-    try {
-      localStorage.setItem(deps.configKey(), JSON.stringify(c.value));
-    } catch {
-      saved = false;
+    // The log first (it syncs to every device); this device's cache follows, so it is instant and works offline.
+    const out = await runModule(deps.configHost, () => saveSessionConfig(deps.configHost, input));
+    const failed = !out.ok ? out.error : !out.value.ok ? out.value.error : null;
+    if (failed !== null) {
+      $('session-set-note').textContent = `Not saved: ${failed}.`;
+      return;
     }
-    for (const h of ['session-set-metronome', 'session-set-blocks', 'session-set-ear', 'session-set-songwriting'] as const) delete $(h).dataset.dirty;
-    $('session-set-note').textContent = saved ? 'Saved. A session already started keeps its minutes; the next one uses these.' : 'Not saved.';
+    cacheConfig(checked.value);
+    for (const h of SET_FIELDS) delete $(h).dataset.dirty;
+    delete $('session-set-cue').dataset.dirty;
+    $('session-set-note').textContent = 'Saved on all your devices. A session already started keeps its minutes; the next one uses these.';
+    render();
+  }
+
+  /**
+   * One time, after the first sync: a device that has the session settings in localStorage (from before they synced) and
+   * whose log has none yet writes them as the item, so nothing set on this device is lost. Not before the first sync: another
+   * device may already have saved some, and the latest write would win over it. Defaults are not worth a write.
+   */
+  async function adoptLocalConfig() {
+    if (storedSessionConfig(lib()) !== null) return;
+    const mine = cachedConfig();
+    if (!mine || JSON.stringify(mine) === JSON.stringify(sessionConfig(null))) return;
+    await runModule(deps.configHost, () => saveSessionConfig(deps.configHost, mine));
     render();
   }
 
@@ -461,21 +587,28 @@ export function setupSession(deps: SessionDeps) {
     /** The run as it is now (tests, and the app's own checks). */
     current: (): SessionRun => latest(),
     tick,
+    adoptLocalConfig,
+    /** Test builds only: the cues given so far ({ sound, vibrate }), newest last. */
+    cues,
     wire() {
-      $('session-start').onclick = () => apply(startSession(latest(), now()));
+      $('session-start').onclick = () => {
+        unlockCue();
+        apply(startSession(latest(), now()));
+      };
       $('session-pause').onclick = () => {
+        unlockCue();
         const r = latest();
         apply(isRunning(r) ? pauseSession(r, now()) : startSession(r, now()), isRunning(r));
       };
-      $('session-skip').onclick = () => apply(skipBlock(latest(), now()), true);
-      $('session-back').onclick = () => apply(backBlock(latest(), now()), true);
+      $('session-skip').onclick = () => (unlockCue(), apply(skipBlock(latest(), now()), true));
+      $('session-back').onclick = () => (unlockCue(), apply(backBlock(latest(), now()), true));
       $('session-reroll').onclick = () => {
         const r = latest();
         const b = currentBlock(r) ?? r.plan[0]!;
         message = null;
         apply(rerollBlock(r, b.id, rng()), true);
       };
-      $('session-click').onclick = () => void toggleClick();
+      $('session-click').onclick = () => (unlockCue(), void toggleClick());
       $('session-clean').onclick = () => void logRep(true);
       $('session-sloppy').onclick = () => void logRep(false);
       $('session-record').onclick = () => void toggleRecord();
@@ -484,7 +617,8 @@ export function setupSession(deps: SessionDeps) {
         const r = latest();
         apply(newSessionRun(today(), config(), rng(), r.round + 1));
       };
-      for (const h of ['session-set-metronome', 'session-set-blocks', 'session-set-ear', 'session-set-songwriting'] as const) $(h).oninput = () => ($(h).dataset.dirty = '1');
+      for (const h of SET_FIELDS) $(h).oninput = () => ($(h).dataset.dirty = '1');
+      $('session-set-cue').onchange = () => ($('session-set-cue').dataset.dirty = '1');
       $('session-set-save').onclick = () => void saveConfig();
       window.addEventListener('pagehide', () => void holdScreen(false));
     },
